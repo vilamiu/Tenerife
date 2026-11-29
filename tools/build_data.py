@@ -536,6 +536,16 @@ def label_of(h):
     return k[:1].upper() + k[1:]
 
 
+def nearest_muni(lat, lon, extra=()):
+    """Municipality of the nearest place we already know one for (beaches, Cabildo places), within 3 km.
+    Only used when no municipal boundaries were downloaded this run."""
+    known = [(b['lat'], b['lon'], b['muni']) for b in (json.loads((OUT / 'beaches.json').read_text()).get('items', [])
+             if (OUT / 'beaches.json').exists() else []) if b.get('muni')]
+    known += [(x['lat'], x['lon'], x['muni']) for x in extra if x.get('muni')]
+    best = min(known, key=lambda k: GEOD.inv(lon, lat, k[1], k[0])[2], default=None)
+    return best[2] if best and GEOD.inv(lon, lat, best[1], best[0])[2] < 3000 else None
+
+
 def places(munis, report):
     """Cabildo recreation areas and camping zones, plus OpenStreetMap campsites the Cabildo list lacks."""
     items, seen = [], set()
@@ -584,7 +594,8 @@ def places(munis, report):
         report['cabildo_types'] = types
     cabildo_camps = [i for i in items if 'camp' in i['cats']]
     js = load_json('osm_campsites.json')
-    added = 0
+    added, skipped = 0, []
+    osm_seen = []  # (core name, lon, lat) of OSM campsites already taken
     for el in (js or {}).get('elements', []):
         t = el.get('tags') or {}
         name = t.get('name')
@@ -592,15 +603,31 @@ def places(munis, report):
         lon = el.get('lon') or (el.get('center') or {}).get('lon')
         if not (name and lat and lon):
             continue
-        if any(GEOD.inv(c['lon'], c['lat'], lon, lat)[2] < 500 for c in cabildo_camps):
-            continue  # already in the Cabildo list
+        f = fold(name)
+        # Caravan "sites" on Tenerife are mostly car parks travellers tagged; generic or entrance names aren't campsites.
+        if t.get('tourism') == 'caravan_site' or re.search(r'entrance|entrada|parkplatz|parking|aparcamiento', f) \
+                or re.fullmatch(r'(campsite|camping|campamento)( bivouac)?|zonas? de acampada.*', f):
+            skipped.append(name)
+            continue
+        # Already in the Cabildo list: close by, or the Cabildo name appears in the OSM name.
+        if any(GEOD.inv(c['lon'], c['lat'], lon, lat)[2] < 800 or (len(c['name']) >= 5 and fold(c['name']) in f)
+               for c in cabildo_camps) or 'acampada' in f or 'area recreativa' in f:
+            skipped.append(name)
+            continue
+        core = re.sub(r'\b(agro|camping|campamento|campsite|camp|juvenil|de|del|la|el)\b', ' ', f).split()
+        core = ' '.join(core)
+        if any((core and core == c0) and GEOD.inv(x0, y0, lon, lat)[2] < 3000 for c0, x0, y0 in osm_seen):
+            skipped.append(name)
+            continue  # the same campsite mapped twice
+        osm_seen.append((core, lon, lat))
         info = {k: v for k, v in {
             'Website': t.get('website') or t.get('contact:website'), 'Phone': t.get('phone') or t.get('contact:phone'),
             'Fee': t.get('fee'), 'Tents': t.get('tents'), 'Caravans': t.get('caravans'), 'Toilets': t.get('toilets'),
             'Drinking water': t.get('drinking_water'), 'Showers': t.get('shower'), 'Power': t.get('power_supply'),
             'Opening hours': t.get('opening_hours'), 'Operator': t.get('operator'),
         }.items() if v}
-        muni = (muni_of_point(Point(lon, lat), munis) if munis else None) or t.get('addr:city') or t.get('addr:municipality')
+        muni = (muni_of_point(Point(lon, lat), munis) if munis else None) or t.get('addr:city') or t.get('addr:municipality') \
+            or nearest_muni(lat, lon, items)
         items.append({
             'id': unique(slug(f'{name} {muni or ""}'), seen), 'cats': ['camp'],
             'type': 'Caravan site' if t.get('tourism') == 'caravan_site' else 'Campsite', 'name': name,
@@ -610,6 +637,7 @@ def places(munis, report):
         })
         added += 1
     report['osm_campsites_added'] = added
+    report['osm_campsites_skipped'] = skipped
     return sorted(items, key=lambda x: x['id']) or None
 
 
