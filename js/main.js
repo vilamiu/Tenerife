@@ -3,6 +3,7 @@ import { h, fold, debounce, km, m, markClass, KIND, SHAPE, SURFACE, yesNo, icon 
 import * as D from './data.js';
 import * as MV from './map.js';
 import { store, mine, setMine } from './store.js';
+import { ensureSignedIn, isAdmin, signOut } from './auth.js';
 
 const view = document.getElementById('view');
 const put = (...nodes) => view.append(...nodes.filter(Boolean)); // Element.append would print null as "null"
@@ -112,7 +113,8 @@ function chip(label, on, click) {
 
 function sortSelect(k, options, onChange) {
   const sel = h('select', { 'aria-label': 'Sort by' },
-    Object.entries(options).map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
+    Object.entries(options).filter(([v]) => v !== 'mine' || isAdmin())
+      .map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
   sel.addEventListener('change', () => { F[k].sort = sel.value; saveF(k); onChange(); });
   return sel;
 }
@@ -221,7 +223,7 @@ function directions(lat, lon) {
 }
 
 function myRating(kind, id) {
-  const wrap = h('div', { class: 'section' }, h('h2', {}, 'My rating'));
+  const wrap = h('div', { class: 'section rating' }, h('h2', {}, 'My rating'));
   const bar = h('div', { class: 'scorebar', role: 'group', 'aria-label': 'My score from 1 to 10' });
   const note = h('div', { class: 'scorenote' });
   const text = h('textarea', { placeholder: 'Notes for next time: parking, shade, best season…', 'aria-label': 'My notes' });
@@ -330,7 +332,12 @@ async function footer() {
   if (meta?.built && el) el.textContent = `Data updated ${new Date(meta.built).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 }
 
-MV.init();
-window.addEventListener('hashchange', route);
-route();
-footer();
+document.getElementById('signOut')?.addEventListener('click', (e) => { e.preventDefault(); signOut(); });
+(async () => {
+  await ensureSignedIn();
+  if (!isAdmin()) for (const k of ['trails', 'beaches']) if (F[k].sort === 'mine') F[k].sort = 'name';
+  MV.init();
+  window.addEventListener('hashchange', route);
+  route();
+  footer();
+})();

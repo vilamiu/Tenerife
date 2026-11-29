@@ -7,6 +7,9 @@ export const store = {
   set(k, v) {
     try { localStorage.setItem(NS + k, JSON.stringify(v)); return true; } catch { return false; }
   },
+  del(k) {
+    try { localStorage.removeItem(NS + k); } catch { /* ignore */ }
+  },
 };
 
 // My ratings, keyed "trail:<id>" / "beach:<id>": { score: 1-10 | null, note: string, at: ISO date }.

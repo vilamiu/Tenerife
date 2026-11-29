@@ -11,6 +11,12 @@ Hiking trails and beaches of Tenerife on one map, with my own ratings.
 - **Map:** one Leaflet map with Terrain (OpenTopoMap) and Streets (OpenStreetMap) backgrounds; tap a line or dot to open it.
 - **My rating:** a 1–10 score and notes on every trail and beach, kept in this browser for now.
 
+## Sign-in
+
+Only two Google accounts can open the app, the same two as in Cinema. `data/access.json` holds Cinema's Google client id (both apps live on `https://vilamiu.github.io`, which is the origin Google checks) and the two accounts as salted SHA-256 hashes of their emails, never the emails themselves. Roles as in Cinema: **admin** sees everything; **viewer** browses trails, beaches and the map but has no rating. A sign-in lasts 60 days per device; "Sign out" is in the footer. To change who gets in, run `node tools/access.mjs --client-id <id> --user admin:… --user viewer:…`. Without `data/access.json` the gate is off.
+
+It is a client-side gate: it keeps other people out of the app, but on GitHub Pages the code and the data files (all public open data) can still be downloaded directly. Ratings never leave the device.
+
 ## Data
 
 `.github/workflows/data.yml` runs every Monday, whenever the data tools change, and on demand (Actions → Update data → Run workflow):
