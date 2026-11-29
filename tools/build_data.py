@@ -625,8 +625,11 @@ def main():
 
     # Trails
     rep = {}
-    trails = cabildo_trails(routes, munis, rep)
     prev_src = (meta.get('trails') or {}).get('source')
+    if not routes and prev_src == 'cabildo' and (OUT / 'trails.json').exists():
+        trails = None  # no OSM routes this run: keep the current files and their OSM links
+    else:
+        trails = cabildo_trails(routes, munis, rep)
     if trails:
         src = 'cabildo'
     elif prev_src == 'cabildo':

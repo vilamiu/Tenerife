@@ -13,7 +13,7 @@ Sources
 
 Usage:  python3 tools/fetch_data.py [RAW_DIR]
 """
-import json, pathlib, sys, time, urllib.parse, urllib.request
+import json, os, pathlib, sys, time, urllib.parse, urllib.request
 
 RAW = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'raw')
 UA = 'tenerife-app-data/1.0 (+https://github.com/vilamiu/tenerife)'
@@ -127,8 +127,12 @@ def fetch_cabildo(report):
 def main():
     RAW.mkdir(parents=True, exist_ok=True)
     report = {'started': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
-    for name, q in QUERIES.items():
-        fetch_overpass(name, q, report)
+    # SKIP_OSM=1 (set on code pushes) refreshes only the Cabildo files; OSM data is refreshed by the weekly run.
+    if os.environ.get('SKIP_OSM'):
+        print('SKIP_OSM set: keeping the current OpenStreetMap data')
+    else:
+        for name, q in QUERIES.items():
+            fetch_overpass(name, q, report)
     fetch_cabildo(report)
     (RAW / 'fetch_report.json').write_text(json.dumps(report, indent=1, ensure_ascii=False))
     if not any(v.get('ok') for k, v in report.items() if isinstance(v, dict)):
