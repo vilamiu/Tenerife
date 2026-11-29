@@ -551,6 +551,19 @@ def main():
     else:
         print('No beach data this run; keeping the current file')
 
+    # Places (recreation areas, camping): raw copies and a column summary while the builder is written
+    for f in ('equipamientos.csv', 'equipamientos.geojson', 'equipamientos_diccionario.json'):
+        if (RAW / f).exists() and (RAW / f).stat().st_size < 3_000_000:
+            (OUT / 'raw').mkdir(parents=True, exist_ok=True)
+            (OUT / 'raw' / f).write_bytes((RAW / f).read_bytes())
+    if (RAW / 'equipamientos.csv').exists():
+        headers, rows, enc = read_csv(RAW / 'equipamientos.csv')
+        meta['equipamientos_schema'] = {'headers': list(headers), 'rows': len(rows), 'encoding': enc, 'sample': rows[:3]}
+    camps = load_json('osm_campsites.json')
+    if camps:
+        (OUT / 'raw').mkdir(parents=True, exist_ok=True)
+        (OUT / 'raw' / 'osm_campsites.json').write_text(json.dumps(camps, ensure_ascii=False))
+
     meta['built'] = now()
     write('meta.json', meta)
     if not (OUT / 'trails.json').exists() and not (OUT / 'beaches.json').exists():
