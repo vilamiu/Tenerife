@@ -2,7 +2,7 @@
 
 Hiking trails and beaches of Tenerife on one map, with my own ratings.
 
-**Live:** https://vilamiu.github.io/tenerife/
+**Live:** https://vilamiu.github.io/Tenerife/
 
 ## What it does
 
