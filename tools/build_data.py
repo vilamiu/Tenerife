@@ -594,6 +594,13 @@ def places(munis, report):
         report['cabildo_types'] = types
     cabildo_camps = [i for i in items if 'camp' in i['cats']]
     js = load_json('osm_campsites.json')
+    saved = OUT / 'raw' / 'osm_campsites.json'
+    if js:
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(js, ensure_ascii=False, separators=(',', ':')))
+    elif saved.exists():
+        js = json.loads(saved.read_text())  # OSM was slow this run: use the last good download
+        report['osm_campsites_from'] = 'saved copy'
     added, skipped = 0, []
     osm_seen = []  # (core name, lon, lat) of OSM campsites already taken
     for el in (js or {}).get('elements', []):

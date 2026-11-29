@@ -133,7 +133,7 @@ def main():
     if os.environ.get('SKIP_OSM'):
         print('SKIP_OSM set: only the small OpenStreetMap queries run')
         for name in LIGHT:
-            fetch_overpass(name, QUERIES[name], report, timeout=60, mirrors=OVERPASS[:2])
+            fetch_overpass(name, QUERIES[name], report, timeout=120)
     else:
         for name, q in QUERIES.items():
             fetch_overpass(name, q, report)
