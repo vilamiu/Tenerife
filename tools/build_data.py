@@ -524,7 +524,7 @@ PLACE_COLS = {
 def place_cats(text):
     t = fold(text)
     cats = []
-    if 'acampada' in t or 'campamento' in t or 'autocaravana' in t or 'camping' in t:
+    if 'acampada' in t or 'campamento' in t or 'autocaravana' in t or 'camping' in t or 'vivac' in t:
         cats.append('camp')
     if 'recreativ' in t:
         cats.append('picnic')
@@ -600,10 +600,11 @@ def places(munis, report):
             'Drinking water': t.get('drinking_water'), 'Showers': t.get('shower'), 'Power': t.get('power_supply'),
             'Opening hours': t.get('opening_hours'), 'Operator': t.get('operator'),
         }.items() if v}
+        muni = (muni_of_point(Point(lon, lat), munis) if munis else None) or t.get('addr:city') or t.get('addr:municipality')
         items.append({
-            'id': unique(slug(f'{name} {muni_of_point(Point(lon, lat), munis) or ""}'), seen), 'cats': ['camp'],
+            'id': unique(slug(f'{name} {muni or ""}'), seen), 'cats': ['camp'],
             'type': 'Caravan site' if t.get('tourism') == 'caravan_site' else 'Campsite', 'name': name,
-            'muni': muni_of_point(Point(lon, lat), munis) if munis else None,
+            'muni': muni,
             'lat': round(lat, 5), 'lon': round(lon, 5), 'area': None, 'capacity': t.get('capacity'),
             'info': info, 'src': 'osm', 'osm': f"{el['type']}/{el['id']}",
         })

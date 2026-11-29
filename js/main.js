@@ -13,7 +13,7 @@ let fittedFor = '';       // which tab the map was last fitted to; switching tab
 const F = {
   trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
   beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
-  camp: { q: '', sort: 'name', ...store.get('f:camp', {}) },
+  camp: { q: '', sort: 'name', kind: 'all', ...store.get('f:camp', {}) },
   picnic: { q: '', sort: 'name', ...store.get('f:picnic', {}) },
 };
 // Camping and picnic tabs share one data file (data/places.json); an item can be in both.
@@ -22,6 +22,16 @@ const PLACE = {
   picnic: { tab: 'picnic', title: 'picnic areas', one: 'picnic area', color: '--picnic', icon: 'picnic', search: 'Search picnic areas or towns' },
 };
 let lastPlaceCat = 'camp';
+// What kind of camping a place offers, from the Cabildo's type or OpenStreetMap.
+const CAMP = { tents: 'Tents', caravans: 'Caravans & campers', camp: 'Group camp', bivouac: 'Bivouac', private: 'Private campsite' };
+function campKind(p) {
+  if (p.src === 'osm') return 'private';
+  const t = fold(p.type);
+  if (t.includes('caravana')) return 'caravans';
+  if (t.includes('campamento')) return 'camp';
+  if (t.includes('vivac')) return 'bivouac';
+  return 'tents';
+}
 const saveF = (k) => store.set(`f:${k}`, F[k]);
 
 const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
@@ -65,7 +75,9 @@ function filterBeaches(items) {
 
 function filterPlaces(items, cat) {
   const f = F[cat], q = fold(f.q);
-  const out = items.filter((p) => p.cats.includes(cat) && (!q || fold([p.name, p.muni, p.type, p.area].join(' ')).includes(q)));
+  const out = items.filter((p) => p.cats.includes(cat)
+    && (cat !== 'camp' || f.kind === 'all' || campKind(p) === f.kind)
+    && (!q || fold([p.name, p.muni, p.type, p.area].join(' ')).includes(q)));
   const by = {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
     muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
@@ -240,15 +252,22 @@ async function placesView(cat) {
   if (!data) { view.append(noData(P.one[0].toUpperCase() + P.one.slice(1))); MV.showPoints([], () => h('div')); shown = ''; return; }
   const list = h('ul', { class: 'list' });
   const count = h('span');
+  const chips = h('div', { class: 'chips' });
   const render = () => {
     const items = filterPlaces(data.items, cat);
     count.textContent = `${items.length} ${items.length === 1 ? P.one : P.title}`;
+    if (cat === 'camp') {
+      const present = new Set(data.items.filter((p) => p.cats.includes('camp')).map(campKind));
+      chips.replaceChildren(...[['all', 'All'], ...Object.entries(CAMP).filter(([k]) => present.has(k))]
+        .map(([k, label]) => chip(label, F.camp.kind === k, () => { F.camp.kind = k; saveF('camp'); render(); })));
+    }
     list.replaceChildren(...(items.length ? items.map((p) => placeRow(p, cat)) : [h('li', { class: 'empty' }, `No ${P.title} match.`)]));
     MV.unfocus();
     drawPlaces(items, cat);
   };
   put(
     searchBox(cat, P.search, render),
+    cat === 'camp' ? chips : null,
     h('div', { class: 'sortrow' }, count, sortSelect(cat, PSORT, render)),
     list,
   );
@@ -256,7 +275,7 @@ async function placesView(cat) {
 }
 
 function placeRow(p, cat) {
-  const sub = [p.muni, p.type, p.src === 'osm' ? 'Private' : null];
+  const sub = cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type];
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
     h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
     h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x)))),
@@ -384,8 +403,9 @@ async function placeView(id) {
   put(
     back(`#/${P.tab}`, `All ${P.title}`),
     h('div', { class: 'head' }, h('span', { class: `dot ${cat}`, html: icon[P.icon] }), h('h1', {}, p.name)),
-    h('p', { class: 'sub' }, [p.type, p.muni].filter(Boolean).join(' · ')),
-    facts([['Natural area', p.area], ['Capacity', p.capacity], ...Object.entries(p.info || {}).filter(([k]) => !/^web/i.test(k))]),
+    h('p', { class: 'sub' }, [cat === 'camp' ? CAMP[campKind(p)] : p.type, p.muni].filter(Boolean).join(' · ')),
+    facts([['Cabildo type', p.src === 'cabildo' ? p.type : null], ['Natural area', p.area], ['Capacity', p.capacity],
+      ...Object.entries(p.info || {}).filter(([k]) => !/^web/i.test(k))]),
     h('div', { class: 'links' },
       directions(p.lat, p.lon),
       p.src === 'cabildo'

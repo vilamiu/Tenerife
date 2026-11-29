@@ -29,6 +29,8 @@ QUERIES = {
     'osm_municipalities.json': f'[out:json][timeout:180];relation["boundary"="administrative"]["admin_level"="8"]({BBOX});out geom;',
 }
 
+LIGHT = ('osm_campsites.json',)  # small enough to run on every push
+
 CKAN = 'https://datos.tenerife.es/ckan'
 _IT = f'{CKAN}/dataset/8d10c221-0910-43c5-9b2f-d9df59efded7/resource'
 _EQ = f'{CKAN}/dataset/72f4fb98-c54d-46db-bbe0-b02d95348d76/resource'
@@ -60,12 +62,12 @@ def looks_blocked(body, ctype):
     return 'html' in ctype.lower() and (b'bloqueo' in head or b'<html' in head)
 
 
-def fetch_overpass(name, query, report):
+def fetch_overpass(name, query, report, timeout=150, mirrors=None):
     last = None
-    for ep in OVERPASS:
+    for ep in mirrors or OVERPASS:
         for attempt in range(1):  # a busy server can hang for minutes: move on to the next mirror instead
             try:
-                body, _ = get(ep, data=urllib.parse.urlencode({'data': query}).encode(), timeout=150)
+                body, _ = get(ep, data=urllib.parse.urlencode({'data': query}).encode(), timeout=timeout)
                 js = json.loads(body)
                 if 'elements' not in js:
                     raise ValueError('no elements in reply')
@@ -129,7 +131,9 @@ def main():
     report = {'started': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     # SKIP_OSM=1 (set on code pushes) refreshes only the Cabildo files; OSM data is refreshed by the weekly run.
     if os.environ.get('SKIP_OSM'):
-        print('SKIP_OSM set: keeping the current OpenStreetMap data')
+        print('SKIP_OSM set: only the small OpenStreetMap queries run')
+        for name in LIGHT:
+            fetch_overpass(name, QUERIES[name], report, timeout=60, mirrors=OVERPASS[:2])
     else:
         for name, q in QUERIES.items():
             fetch_overpass(name, q, report)
