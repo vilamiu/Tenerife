@@ -37,6 +37,8 @@ export function markClass(code) {
 }
 
 export const KIND = { walk: 'On foot', bike: 'Bike', horse: 'Horse', motor: 'Motor vehicles' };
+// Cabildo "modalidad": how the route runs.
+export const SHAPE = { Lineal: 'One way', Circular: 'Loop', 'Derivación': 'Branch', Enlace: 'Link between trails', Variante: 'Variant' };
 export const SURFACE = { sand: 'Sand', pebbles: 'Pebbles', gravel: 'Gravel', rocks: 'Rocks', concrete: 'Concrete / pool' };
 
 export function yesNo(v) {

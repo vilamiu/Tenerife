@@ -1,5 +1,5 @@
 // Tenerife: hash router and views. Routes: #/trails, #/beaches, #/trail/<id>, #/beach/<id>.
-import { h, fold, debounce, km, m, markClass, KIND, SURFACE, yesNo, icon } from './util.js';
+import { h, fold, debounce, km, m, markClass, KIND, SHAPE, SURFACE, yesNo, icon } from './util.js';
 import * as D from './data.js';
 import * as MV from './map.js';
 import { store, mine, setMine } from './store.js';
@@ -153,7 +153,8 @@ async function trailsView() {
 }
 
 function trailRow(t) {
-  const sub = [km(t.km), t.alt_max != null ? `↑ ${m(t.alt_max)}` : null, t.kind !== 'walk' ? KIND[t.kind] : null, (t.munis || []).slice(0, 2).join(', ') || null];
+  const sub = [km(t.km), t.alt_max != null ? `↑ ${m(t.alt_max)}` : null, t.shape === 'Circular' ? 'Loop' : null,
+    t.kind !== 'walk' ? KIND[t.kind] : null, (t.munis || []).slice(0, 2).join(', ') || null];
   return h('li', {}, h('a', { class: 'row', href: `#/trail/${encodeURIComponent(t.id)}` },
     h('span', { class: `code ${markClass(t.code)}` }, t.code || '—'),
     h('div', {}, h('div', { class: 't' }, t.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s)))),
@@ -261,8 +262,9 @@ async function trailView(id) {
     back('#/trails', 'All trails'),
     h('div', { class: 'head' }, t.code ? h('span', { class: `code big ${markClass(t.code)}` }, t.code) : null, h('h1', {}, t.name)),
     h('p', { class: 'sub' }, [KIND[t.kind], (t.munis || []).join(', ')].filter(Boolean).join(' · ')),
-    h('div', { class: 'stats' }, stat(km(t.km), 'Distance'), stat(m(t.alt_max), 'Highest point'), stat(m(t.alt_min), 'Lowest point'), stat(m(t.gain), 'Height difference')),
-    facts([['Type', t.type], ['Natural areas', t.areas], ['From', t.from], ['To', t.to], ['Difficulty', t.difficulty], ['Duration', t.duration]]),
+    h('div', { class: 'stats' }, stat(km(t.km), 'Distance'), stat(m(t.alt_max), 'Highest point'), stat(m(t.alt_min), 'Lowest point'), stat(m(t.gain), 'Total climb')),
+    facts([['Route', SHAPE[t.shape] || t.shape], ['Starts at', t.from], ['Ends at', t.to], ['Total descent', m(t.loss)], ['Type', t.type],
+      ['Natural areas', t.areas], ['Difficulty', t.difficulty], ['Duration', t.duration]]),
     t.description ? h('p', {}, t.description) : null,
     onMap ? null : h('p', { class: 'empty' }, 'This trail has no line on the map in the data yet.'),
     links,

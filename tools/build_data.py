@@ -57,7 +57,7 @@ def codekey(s):
 
 def num(v, whole=False):
     """'12,5' / '1.234,5' / '12.5 km' / '' -> float or None.
-    whole=True for values in metres (altitudes, gain), where '1.250' is Spanish for 1250."""
+    whole=True only for a column written the Spanish way (decimal commas), where '1.250' means 1250."""
     if v is None:
         return None
     if isinstance(v, (int, float)):
@@ -75,6 +75,10 @@ def num(v, whole=False):
         return float(s)
     except ValueError:
         return None
+
+
+def rint(x):
+    return None if x is None else round(x)
 
 
 def clean(v):
@@ -231,21 +235,23 @@ def read_csv(path):
     return (rows[0].keys() if rows else []), rows, enc
 
 
-COLUMNS = {  # field -> regexes tried in order against the normalised header
-    'code': [r'^(matricula|codigo_sendero|cod_sendero|codigo|cod|ref|referencia)$', r'matricula', r'^cod'],
-    'name': [r'^(nombre|denominacion|nombre_sendero|nombre_itinerario|titulo|name)$', r'^nombre', r'denominacion'],
-    'km': [r'^(distancia|longitud|distancia_km|longitud_km|km)$', r'^distancia', r'^longitud'],
+COLUMNS = {  # field -> regexes tried in order against the normalised header (Cabildo headers look like itinerario_nombre)
+    'code': [r'(^|_)(matricula|codigo_sendero|cod_sendero|codigo|cod|ref|referencia)$', r'matricula'],
+    'name': [r'(^|_)(nombre|denominacion|nombre_sendero|titulo|name)$', r'denominacion'],
+    'km': [r'(^|_)(distancia|longitud)(_km)?$', r'distancia', r'longitud'],
     'alt_min': [r'(altitud|cota|altura).*min', r'min.*(altitud|cota|altura)'],
     'alt_max': [r'(altitud|cota|altura).*max', r'max.*(altitud|cota|altura)'],
-    'gain': [r'desnivel'],
-    'type': [r'^(tipo|tipologia|modalidad|clase|categoria|tipo_itinerario|tipo_de_itinerario)$', r'^tipo', r'modalidad'],
-    'areas': [r'espacio', r'^enp'],
+    'gain': [r'desnivel_positivo', r'desnivel(?!_negativo)'],
+    'loss': [r'desnivel_negativo'],
+    'type': [r'(^|_)(clase|tipo|tipologia|categoria)$'],
+    'shape': [r'(^|_)modalidad$'],
+    'areas': [r'espacio', r'(^|_)enp$'],
     'munis': [r'municipio'],
     'difficulty': [r'dificultad'],
     'duration': [r'duracion', r'tiempo'],
     'description': [r'descripcion', r'observacion'],
-    'start_name': [r'(inicio|origen|salida)'],
-    'end_name': [r'(llegada|destino|final)'],
+    'start_name': [r'(^|_)(inicio|origen|salida)$'],
+    'end_name': [r'(^|_)(fin|final|llegada|destino)$'],
 }
 
 
@@ -349,7 +355,10 @@ def cabildo_trails(osm_routes, munis, report):
                    'csv_sample': rows[:2]})
     geoms = cabildo_geometry(rows, cols, report) or {}
     v = lambda r, f: clean(r.get(cols[f])) if f in cols else None  # noqa: E731
-    kms = [num(v(r, 'km')) for r in rows if num(v(r, 'km'))]
+    # Columns with decimal commas ("1.250,5") read dots as thousands; others ("1236.206") as decimals.
+    spanish = {f: any(',' in (r.get(c) or '') for r in rows) for f, c in cols.items()}
+    n = lambda r, f: num(v(r, f), spanish.get(f, False))  # noqa: E731
+    kms = [n(r, 'km') for r in rows if n(r, 'km')]
     metres = bool(kms) and statistics.median(kms) > 300
     osm_by_code = {codekey(r['tags'].get('ref')): r for r in osm_routes if r['tags'].get('ref')}
     out, seen = [], set()
@@ -361,12 +370,13 @@ def cabildo_trails(osm_routes, munis, report):
         match = osm_by_code.get(codekey(code)) if code else None
         if geom is None and match:
             geom = match['geom']
-        km = num(v(r, 'km'))
+        km = n(r, 'km')
         km = round(km / 1000, 2) if (km and metres) else (round(km, 2) if km else km_of(geom))
         rec = {
             'id': None, 'code': code, 'name': name or code, 'kind': kind_of(code, v(r, 'type'), name),
-            'type': v(r, 'type'), 'km': km,
-            'alt_min': num(v(r, 'alt_min'), True), 'alt_max': num(v(r, 'alt_max'), True), 'gain': num(v(r, 'gain'), True),
+            'type': v(r, 'type'), 'shape': v(r, 'shape'), 'km': km,
+            'alt_min': rint(n(r, 'alt_min')), 'alt_max': rint(n(r, 'alt_max')),
+            'gain': rint(n(r, 'gain')), 'loss': rint(n(r, 'loss')),
             'difficulty': v(r, 'difficulty'), 'duration': v(r, 'duration'),
             'areas': [a.strip() for a in re.split(r'[;,|/]', v(r, 'areas') or '') if a.strip()],
             'from': v(r, 'start_name'), 'to': v(r, 'end_name'), 'description': v(r, 'description'),
@@ -386,8 +396,9 @@ def osm_trails(osm_routes, munis):
         name, ref = t.get('name'), t.get('ref')
         out.append({
             'id': unique(slug(ref or name), seen), 'code': ref, 'name': name or ref, 'kind': 'walk',
-            'type': t.get('network'), 'km': num(t.get('distance')) or km_of(r['geom']),
-            'alt_min': None, 'alt_max': None, 'gain': num(t.get('ascent')),
+            'type': t.get('network'), 'shape': t.get('roundtrip') == 'yes' and 'Circular' or None,
+            'km': num(t.get('distance')) or km_of(r['geom']),
+            'alt_min': None, 'alt_max': None, 'gain': rint(num(t.get('ascent'))), 'loss': rint(num(t.get('descent'))),
             'difficulty': t.get('sac_scale') or t.get('difficulty'), 'duration': t.get('duration'),
             'areas': [], 'from': t.get('from'), 'to': t.get('to'), 'description': t.get('description'),
             'munis': [], 'osm': r['osm'], 'src': 'osm', '_geom': r['geom'],
