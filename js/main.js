@@ -13,12 +13,21 @@ let fittedFor = '';       // which tab the map was last fitted to; switching tab
 const F = {
   trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
   beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
+  camp: { q: '', sort: 'name', ...store.get('f:camp', {}) },
+  picnic: { q: '', sort: 'name', ...store.get('f:picnic', {}) },
 };
+// Camping and picnic tabs share one data file (data/places.json); an item can be in both.
+const PLACE = {
+  camp: { tab: 'camping', title: 'campsites', one: 'campsite', color: '--camp', icon: 'tent', search: 'Search campsites or towns' },
+  picnic: { tab: 'picnic', title: 'picnic areas', one: 'picnic area', color: '--picnic', icon: 'picnic', search: 'Search picnic areas or towns' },
+};
+let lastPlaceCat = 'camp';
 const saveF = (k) => store.set(`f:${k}`, F[k]);
 
 const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
 const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
 const BSORT = { name: 'Name', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
+const PSORT = { name: 'Name', muni: 'Municipality', mine: 'My score' };
 
 // ---------- filtering ----------
 
@@ -54,6 +63,17 @@ function filterBeaches(items) {
   return [...out].sort(by);
 }
 
+function filterPlaces(items, cat) {
+  const f = F[cat], q = fold(f.q);
+  const out = items.filter((p) => p.cats.includes(cat) && (!q || fold([p.name, p.muni, p.type, p.area].join(' ')).includes(q)));
+  const by = {
+    name: (a, b) => a.name.localeCompare(b.name, 'es'),
+    muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
+    mine: (a, b) => (mine('place', b.id)?.score ?? -1) - (mine('place', a.id)?.score ?? -1),
+  }[f.sort] || ((a, b) => a.name.localeCompare(b.name, 'es'));
+  return [...out].sort(by);
+}
+
 // ---------- map sync ----------
 
 async function drawTrails(list, extraId) {
@@ -78,11 +98,20 @@ function drawBeaches(items) {
   if (fittedFor !== 'beaches') { MV.fitVisible(); fittedFor = 'beaches'; }
 }
 
+function drawPlaces(items, cat) {
+  const sig = `p:${cat}|${items.map((p) => p.id).join(',')}`;
+  if (sig === shown) return;
+  const byId = new Map(items.map((p) => [p.id, p]));
+  MV.showPoints(items, (id) => popup(byId.get(id), 'place'), PLACE[cat].color);
+  shown = sig;
+  if (fittedFor !== cat) { MV.fitVisible(); fittedFor = cat; }
+}
+
 function popup(item, kind) {
   if (!item) return h('div', {}, '');
   const sub = kind === 'trail'
     ? [item.code, km(item.km), item.alt_max != null ? `up to ${m(item.alt_max)}` : null]
-    : [item.muni, SURFACE[item.surface] || item.surface];
+    : kind === 'place' ? [item.muni, item.type] : [item.muni, SURFACE[item.surface] || item.surface];
   return h('div', {},
     h('a', { class: 'pop', href: `#/${kind}/${encodeURIComponent(item.id)}` }, item.name),
     h('div', { class: 'ps' }, sub.filter(Boolean).join(' · ')));
@@ -202,6 +231,38 @@ function beachRow(b) {
     scoreBadge('beach', b.id)));
 }
 
+async function placesView(cat) {
+  const P = PLACE[cat];
+  lastPlaceCat = cat;
+  tabs(P.tab);
+  const data = await D.places();
+  view.replaceChildren();
+  if (!data) { view.append(noData(P.one[0].toUpperCase() + P.one.slice(1))); MV.showPoints([], () => h('div')); shown = ''; return; }
+  const list = h('ul', { class: 'list' });
+  const count = h('span');
+  const render = () => {
+    const items = filterPlaces(data.items, cat);
+    count.textContent = `${items.length} ${items.length === 1 ? P.one : P.title}`;
+    list.replaceChildren(...(items.length ? items.map((p) => placeRow(p, cat)) : [h('li', { class: 'empty' }, `No ${P.title} match.`)]));
+    MV.unfocus();
+    drawPlaces(items, cat);
+  };
+  put(
+    searchBox(cat, P.search, render),
+    h('div', { class: 'sortrow' }, count, sortSelect(cat, PSORT, render)),
+    list,
+  );
+  render();
+}
+
+function placeRow(p, cat) {
+  const sub = [p.muni, p.type, p.src === 'osm' ? 'Private' : null];
+  return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
+    h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
+    h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x)))),
+    scoreBadge('place', p.id)));
+}
+
 // ---------- detail views ----------
 
 function back(href, label) {
@@ -309,6 +370,34 @@ async function beachView(id) {
   window.scrollTo({ top: 0 });
 }
 
+async function placeView(id) {
+  const p = await D.placeById(id);
+  const cat = p && p.cats.includes(lastPlaceCat) ? lastPlaceCat : p?.cats[0] || 'camp';
+  const P = PLACE[cat];
+  tabs(P.tab);
+  view.replaceChildren();
+  if (!p) { view.append(back(`#/${P.tab}`, `All ${P.title}`), h('p', { class: 'empty' }, 'That place is not in the data.')); return; }
+  const list = filterPlaces((await D.places()).items, cat);
+  drawPlaces(list.some((x) => x.id === p.id) ? list : [...list, p], cat);
+  MV.focus(p.id);
+  const site = p.info?.Website || p.info?.Web || p.info?.web;
+  put(
+    back(`#/${P.tab}`, `All ${P.title}`),
+    h('div', { class: 'head' }, h('span', { class: `dot ${cat}`, html: icon[P.icon] }), h('h1', {}, p.name)),
+    h('p', { class: 'sub' }, [p.type, p.muni].filter(Boolean).join(' · ')),
+    facts([['Natural area', p.area], ['Capacity', p.capacity], ...Object.entries(p.info || {}).filter(([k]) => !/^web/i.test(k))]),
+    h('div', { class: 'links' },
+      directions(p.lat, p.lon),
+      p.src === 'cabildo'
+        ? h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), 'Permits & status on Tenerife ON')
+        : null,
+      /^https?:\/\//.test(site || '') ? h('a', { class: 'btn', href: site, target: '_blank', rel: 'noopener' }, 'Website') : null,
+      p.osm ? h('a', { class: 'btn', href: `https://www.openstreetmap.org/${p.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap') : null),
+    myRating('place', p.id),
+  );
+  window.scrollTo({ top: 0 });
+}
+
 // ---------- router ----------
 
 async function route() {
@@ -318,6 +407,9 @@ async function route() {
     if (kind === 'trail' && id) await trailView(id);
     else if (kind === 'beach' && id) await beachView(id);
     else if (kind === 'beaches') await beachesView();
+    else if (kind === 'camping') await placesView('camp');
+    else if (kind === 'picnic') await placesView('picnic');
+    else if (kind === 'place' && id) await placeView(id);
     else await trailsView();
   } catch (e) {
     console.error(e);
@@ -335,7 +427,7 @@ async function footer() {
 document.getElementById('signOut')?.addEventListener('click', (e) => { e.preventDefault(); signOut(); });
 (async () => {
   await ensureSignedIn();
-  if (!isAdmin()) for (const k of ['trails', 'beaches']) if (F[k].sort === 'mine') F[k].sort = 'name';
+  if (!isAdmin()) for (const k of Object.keys(F)) if (F[k].sort === 'mine') F[k].sort = 'name';
   MV.init();
   window.addEventListener('hashchange', route);
   route();

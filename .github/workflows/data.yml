@@ -31,6 +31,8 @@ jobs:
           python-version: '3.12'
       - run: pip install 'shapely>=2,<3' 'pyproj>=3.6' numpy
       - run: python tools/fetch_data.py raw
+        timeout-minutes: 15
+        continue-on-error: true   # whatever did download still gets built; the rest keeps last week's files
       - run: python tools/build_data.py raw
       - name: Commit changed data
         run: |

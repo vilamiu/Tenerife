@@ -14,6 +14,7 @@ function load(path) {
 export const trails = () => load('data/trails.json');
 export const trailLines = () => load('data/trails.geojson');
 export const beaches = () => load('data/beaches.json');
+export const places = () => load('data/places.json');
 export const meta = () => load('data/meta.json');
 
 export async function trailById(id) {
@@ -23,4 +24,8 @@ export async function trailById(id) {
 export async function beachById(id) {
   const d = await beaches();
   return d?.items.find((b) => b.id === id) || null;
+}
+export async function placeById(id) {
+  const d = await places();
+  return d?.items.find((p) => p.id === id) || null;
 }

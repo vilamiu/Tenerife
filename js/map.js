@@ -37,8 +37,8 @@ function trailStyle(kind, on) {
   };
 }
 
-function beachStyle(on) {
-  return { radius: on ? 10 : 7, color: '#fff', weight: 2, fillColor: on ? css('--lava') : css('--sea'), fillOpacity: 1 };
+function dotStyle(on, colorVar = '--sea') {
+  return { radius: on ? 10 : 7, color: '#fff', weight: 2, fillColor: on ? css('--lava') : css(colorVar), fillOpacity: 1 };
 }
 
 function clearLayers() {
@@ -63,12 +63,13 @@ export function showTrails(geojson, visible, popup) {
   }).addTo(map);
 }
 
-// items: beach records with lat/lon; popup(id) -> Element.
-export function showBeaches(items, popup) {
+// items: records with id, lat, lon (beaches, campsites, recreation areas); popup(id) -> Element.
+export function showPoints(items, popup, colorVar = '--sea') {
   clearLayers();
   beachLayer = L.layerGroup().addTo(map);
   for (const b of items) {
-    const dot = L.circleMarker([b.lat, b.lon], { renderer: canvas, ...beachStyle(false) }).addTo(beachLayer);
+    const dot = L.circleMarker([b.lat, b.lon], { renderer: canvas, ...dotStyle(false, colorVar) }).addTo(beachLayer);
+    dot.tfColor = colorVar;
     dot.on('click', () => L.popup({ maxWidth: 260, offset: [0, -4] }).setLatLng([b.lat, b.lon]).setContent(popup(b.id)).openOn(map));
     dots.set(b.id, dot);
   }
@@ -84,7 +85,7 @@ export function focus(id, { fit = true } = {}) {
     focused = { line };
     if (fit) map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 15 });
   } else if (dot) {
-    dot.setStyle(beachStyle(true));
+    dot.setStyle(dotStyle(true, dot.tfColor));
     dot.bringToFront();
     focused = { dot };
     if (fit) map.setView(dot.getLatLng(), Math.max(map.getZoom(), 14));
@@ -94,7 +95,7 @@ export function focus(id, { fit = true } = {}) {
 
 export function unfocus() {
   if (focused?.line) focused.line.setStyle(trailStyle(focused.line.feature.properties.kind, false));
-  if (focused?.dot) focused.dot.setStyle(beachStyle(false));
+  if (focused?.dot) focused.dot.setStyle(dotStyle(false, focused.dot.tfColor));
   focused = null;
 }
 
@@ -112,3 +113,5 @@ export function showPoint(lat, lon, zoom = 14) {
 export function refresh() {
   map.invalidateSize();
 }
+
+export const showBeaches = (items, popup) => showPoints(items, popup, '--sea');

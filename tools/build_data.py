@@ -506,6 +506,112 @@ def beaches(munis, report):
     return sorted(merged, key=lambda x: x['id'])
 
 
+# ---------- places: recreation areas and camping ----------
+
+PLACE_COLS = {
+    'name': [r'(^|_)(nombre|denominacion|toponimia)$', r'nombre'],
+    'type': [r'(^|_)(tipo|tipologia|clase|categoria)(_equipamiento)?$', r'tipo'],
+    'muni': [r'municipio'],
+    'lat': [r'(^|_)(lat|latitud)$', r'latitud'],
+    'lon': [r'(^|_)(lon|lng|longitud)$', r'longitud'],
+    'x': [r'(^|_)(x|utm_x|coord_x|coordenada_x)$'],
+    'y': [r'(^|_)(y|utm_y|coord_y|coordenada_y)$'],
+    'area': [r'espacio'],
+    'capacity': [r'(capacidad|aforo|plazas)'],
+}
+
+
+def place_cats(text):
+    t = fold(text)
+    cats = []
+    if 'acampada' in t or 'campamento' in t or 'autocaravana' in t or 'camping' in t:
+        cats.append('camp')
+    if 'recreativ' in t:
+        cats.append('picnic')
+    return cats
+
+
+def label_of(h):
+    k = re.sub(r'^(equipamiento|equip)_', '', key(h)).replace('_', ' ').strip()
+    return k[:1].upper() + k[1:]
+
+
+def places(munis, report):
+    """Cabildo recreation areas and camping zones, plus OpenStreetMap campsites the Cabildo list lacks."""
+    items, seen = [], set()
+    p = RAW / 'equipamientos.csv'
+    if p.exists():
+        headers, rows, enc = read_csv(p)
+        normed = {h: key(h) for h in headers}
+        cols, used = {}, set()
+        for field, pats in PLACE_COLS.items():
+            for pat in pats:
+                hit = next((h for h, k in normed.items() if h not in used and re.search(pat, k)), None)
+                if hit:
+                    cols[field] = hit
+                    used.add(hit)
+                    break
+        report.update({'cabildo_headers': list(headers), 'cabildo_columns': cols, 'cabildo_rows': len(rows),
+                       'cabildo_sample': rows[:2]})
+        tf = None
+        if 'lat' not in cols and 'x' in cols:
+            proj = Transformer.from_crs(32628, 4326, always_xy=True)
+            tf = lambda x, y: proj.transform(x, y)  # noqa: E731
+        types = {}
+        for r in rows:
+            g = lambda f: clean(r.get(cols[f])) if f in cols else None  # noqa: E731
+            name, typ = g('name'), g('type')
+            types[typ] = types.get(typ, 0) + 1
+            cats = place_cats(f"{typ or ''} {name or ''}")
+            if not (name and cats):
+                continue
+            if 'lat' in cols:
+                lat, lon = num(g('lat')), num(g('lon'))
+            elif tf and num(g('x')) and num(g('y')):
+                lon, lat = tf(num(g('x')), num(g('y')))
+            else:
+                lat = lon = None
+            if lat is None or lon is None or not (BBOX[1] <= lat <= BBOX[3] and BBOX[0] <= lon <= BBOX[2]):
+                continue
+            info = {label_of(h): clean(v) for h, v in r.items()
+                    if h not in cols.values() and clean(v) and key(h) not in ('id', 'objectid', 'fid', 'gid')}
+            items.append({
+                'id': unique(slug(f'{name} {g("muni") or ""}'), seen), 'cats': cats, 'type': typ, 'name': name,
+                'muni': g('muni') or (muni_of_point(Point(lon, lat), munis) if munis else None),
+                'lat': round(lat, 5), 'lon': round(lon, 5), 'area': g('area'), 'capacity': g('capacity'),
+                'info': info, 'src': 'cabildo', 'osm': None,
+            })
+        report['cabildo_types'] = types
+    cabildo_camps = [i for i in items if 'camp' in i['cats']]
+    js = load_json('osm_campsites.json')
+    added = 0
+    for el in (js or {}).get('elements', []):
+        t = el.get('tags') or {}
+        name = t.get('name')
+        lat = el.get('lat') or (el.get('center') or {}).get('lat')
+        lon = el.get('lon') or (el.get('center') or {}).get('lon')
+        if not (name and lat and lon):
+            continue
+        if any(GEOD.inv(c['lon'], c['lat'], lon, lat)[2] < 500 for c in cabildo_camps):
+            continue  # already in the Cabildo list
+        info = {k: v for k, v in {
+            'Website': t.get('website') or t.get('contact:website'), 'Phone': t.get('phone') or t.get('contact:phone'),
+            'Fee': t.get('fee'), 'Tents': t.get('tents'), 'Caravans': t.get('caravans'), 'Toilets': t.get('toilets'),
+            'Drinking water': t.get('drinking_water'), 'Showers': t.get('shower'), 'Power': t.get('power_supply'),
+            'Opening hours': t.get('opening_hours'), 'Operator': t.get('operator'),
+        }.items() if v}
+        items.append({
+            'id': unique(slug(f'{name} {muni_of_point(Point(lon, lat), munis) or ""}'), seen), 'cats': ['camp'],
+            'type': 'Caravan site' if t.get('tourism') == 'caravan_site' else 'Campsite', 'name': name,
+            'muni': muni_of_point(Point(lon, lat), munis) if munis else None,
+            'lat': round(lat, 5), 'lon': round(lon, 5), 'area': None, 'capacity': t.get('capacity'),
+            'info': info, 'src': 'osm', 'osm': f"{el['type']}/{el['id']}",
+        })
+        added += 1
+    report['osm_campsites_added'] = added
+    return sorted(items, key=lambda x: x['id']) or None
+
+
 # ---------- main ----------
 
 def main():
@@ -551,18 +657,18 @@ def main():
     else:
         print('No beach data this run; keeping the current file')
 
-    # Places (recreation areas, camping): raw copies and a column summary while the builder is written
-    for f in ('equipamientos.csv', 'equipamientos.geojson', 'equipamientos_diccionario.json'):
-        if (RAW / f).exists() and (RAW / f).stat().st_size < 3_000_000:
-            (OUT / 'raw').mkdir(parents=True, exist_ok=True)
-            (OUT / 'raw' / f).write_bytes((RAW / f).read_bytes())
-    if (RAW / 'equipamientos.csv').exists():
-        headers, rows, enc = read_csv(RAW / 'equipamientos.csv')
-        meta['equipamientos_schema'] = {'headers': list(headers), 'rows': len(rows), 'encoding': enc, 'sample': rows[:3]}
-    camps = load_json('osm_campsites.json')
-    if camps:
-        (OUT / 'raw').mkdir(parents=True, exist_ok=True)
-        (OUT / 'raw' / 'osm_campsites.json').write_text(json.dumps(camps, ensure_ascii=False))
+    # Places: recreation areas and camping
+    prep = {}
+    ps = places(munis, prep)
+    if ps:
+        write('places.json', {'updated': now(), 'items': ps})
+        meta['places'] = {'updated': now(), 'count': len(ps), **prep}
+        for f in ('equipamientos.csv', 'equipamientos_diccionario.json'):
+            if (RAW / f).exists():
+                (OUT / 'raw').mkdir(parents=True, exist_ok=True)
+                (OUT / 'raw' / f).write_bytes((RAW / f).read_bytes())
+    else:
+        print('No recreation or camping data this run; keeping the current file')
 
     meta['built'] = now()
     write('meta.json', meta)

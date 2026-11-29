@@ -63,9 +63,9 @@ def looks_blocked(body, ctype):
 def fetch_overpass(name, query, report):
     last = None
     for ep in OVERPASS:
-        for attempt in range(2):
+        for attempt in range(1):  # a busy server can hang for minutes: move on to the next mirror instead
             try:
-                body, _ = get(ep, data=urllib.parse.urlencode({'data': query}).encode())
+                body, _ = get(ep, data=urllib.parse.urlencode({'data': query}).encode(), timeout=150)
                 js = json.loads(body)
                 if 'elements' not in js:
                     raise ValueError('no elements in reply')
@@ -76,7 +76,7 @@ def fetch_overpass(name, query, report):
             except Exception as e:  # noqa: BLE001 - any failure means "try the next mirror"
                 last = f'{type(e).__name__}: {e}'
                 print(f'warn {name} via {ep} (try {attempt + 1}): {last}')
-                time.sleep(10)
+                time.sleep(3)
     report[name] = {'ok': False, 'error': last}
 
 
@@ -111,7 +111,7 @@ def fetch_cabildo(report):
         for kind, url in cabildo_urls(package, fallback, report).items():
             name = NAMES[kind].format(p=prefix)
             try:
-                body, ctype = get(url)
+                body, ctype = get(url, timeout=120)
                 if looks_blocked(body, ctype):
                     raise ValueError('blocked by the Cabildo firewall')
                 if name.endswith('json'):

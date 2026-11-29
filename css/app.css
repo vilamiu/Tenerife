@@ -4,7 +4,7 @@
    Layout: phone = map on top, list or detail below; wide screens = list left, sticky map right. */
 :root {
   --bg: #f4f1ea; --card: #fffdf8; --ink: #1b1f22; --dim: #5c6166; --faint: #8b8f93; --line: #ddd6c8;
-  --laurel: #2f6b3f; --sea: #0b5f8a; --lava: #d9531f; --lava-ink: #fff;
+  --laurel: #2f6b3f; --sea: #0b5f8a; --lava: #d9531f; --lava-ink: #fff; --camp: #8a5a22; --picnic: #5f7a1f;
   --gr: #c8102e; --pr: #f2c200; --sl: #2e8b3e;
   --shade: rgba(244, 241, 234, .92);
   --hdr: 56px; --r: 10px;
@@ -15,7 +15,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #14171a; --card: #1c2024; --ink: #ecebe6; --dim: #a3a7ab; --faint: #7b8085; --line: #2c3237;
-    --laurel: #74c487; --sea: #5bb0dd; --lava: #ff7a45; --lava-ink: #1a0d06;
+    --laurel: #74c487; --sea: #5bb0dd; --lava: #ff7a45; --lava-ink: #1a0d06; --camp: #d9a066; --picnic: #a9c45a;
     --shade: rgba(20, 23, 26, .9);
     color-scheme: dark;
   }
@@ -50,6 +50,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tabs a.on[data-tab=trails] { background: var(--laurel); color: var(--card); }
 .tabs a.on[data-tab=beaches] { background: var(--sea); color: var(--card); }
+.tabs a.on[data-tab=camping] { background: var(--camp); color: var(--card); }
+.tabs a.on[data-tab=picnic] { background: var(--picnic); color: var(--card); }
+@media (max-width: 520px) {
+  .top .mark span { display: none; }
+  .bar { gap: 8px; padding-inline: 10px; }
+  .tabs a { padding: 6px 10px; font-size: 14px; min-height: 36px; }
+}
+.dot.camp { background: color-mix(in srgb, var(--camp) 16%, var(--card)); color: var(--camp); }
+.dot.picnic { background: color-mix(in srgb, var(--picnic) 16%, var(--card)); color: var(--picnic); }
 
 /* ---------- Layout ---------- */
 .layout { display: grid; grid-template-areas: "map" "view"; }
