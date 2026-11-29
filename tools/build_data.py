@@ -448,7 +448,7 @@ def trails_geojson(trails):
 
 SURFACE = {'sand': 'sand', 'fine_gravel': 'gravel', 'gravel': 'gravel', 'pebblestone': 'pebbles', 'pebbles': 'pebbles',
            'shingle': 'pebbles', 'stone': 'rocks', 'rock': 'rocks', 'rocks': 'rocks', 'concrete': 'concrete',
-           'paving_stones': 'concrete', 'paved': 'concrete', 'boulders': 'rocks'}
+           'paving_stones': 'concrete', 'cobblestone': 'pebbles', 'paved': 'concrete', 'boulders': 'rocks'}
 
 
 def beaches(munis, report):

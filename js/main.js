@@ -137,7 +137,7 @@ async function trailsView() {
     count.textContent = `${items.length} ${items.length === 1 ? 'trail' : 'trails'}`;
     chips.replaceChildren(
       ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
-      chip('Bike & horse routes too', F.trails.all, () => { F.trails.all = !F.trails.all; saveF('trails'); render(); }),
+      chip('Bike, horse & 4x4 tracks too', F.trails.all, () => { F.trails.all = !F.trails.all; saveF('trails'); render(); }),
     );
     list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, 'No trails match. Try a different search or length.')]));
     MV.unfocus();
