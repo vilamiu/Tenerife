@@ -1,0 +1,157 @@
+/* Tenerife — trail-sign language on island paper.
+   Trails wear laurel green, beaches Atlantic blue, the one accent is lava orange (selection, my score).
+   Trail codes are drawn like the painted waymarks: GR red/white, PR yellow/white, SL green/white.
+   Layout: phone = map on top, list or detail below; wide screens = list left, sticky map right. */
+:root {
+  --bg: #f4f1ea; --card: #fffdf8; --ink: #1b1f22; --dim: #5c6166; --faint: #8b8f93; --line: #ddd6c8;
+  --laurel: #2f6b3f; --sea: #0b5f8a; --lava: #d9531f; --lava-ink: #fff;
+  --gr: #c8102e; --pr: #f2c200; --sl: #2e8b3e;
+  --shade: rgba(244, 241, 234, .92);
+  --hdr: 56px; --r: 10px;
+  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171a; --card: #1c2024; --ink: #ecebe6; --dim: #a3a7ab; --faint: #7b8085; --line: #2c3237;
+    --laurel: #74c487; --sea: #5bb0dd; --lava: #ff7a45; --lava-ink: #1a0d06;
+    --shade: rgba(20, 23, 26, .9);
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--lava); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+/* ---------- Header ---------- */
+.top {
+  position: sticky; top: 0; z-index: 1000; background: var(--shade);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px);
+}
+.bar {
+  height: var(--hdr); display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+}
+.mark { display: flex; align-items: center; gap: 8px; text-decoration: none; font: 700 26px/1 var(--display); letter-spacing: .01em; }
+.mark svg { width: 34px; height: 21px; }
+.mark .peak { fill: var(--sea); }
+.mark .snow { fill: var(--lava); }
+.tabs { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.tabs a {
+  text-decoration: none; padding: 7px 16px; border-radius: 999px; font-weight: 600; font-size: 15px; color: var(--dim);
+  min-height: 38px; display: flex; align-items: center;
+}
+.tabs a.on[data-tab=trails] { background: var(--laurel); color: var(--card); }
+.tabs a.on[data-tab=beaches] { background: var(--sea); color: var(--card); }
+
+/* ---------- Layout ---------- */
+.layout { display: grid; grid-template-areas: "map" "view"; }
+.mapwrap { grid-area: map; height: 40vh; min-height: 240px; border-bottom: 1px solid var(--line); position: relative; z-index: 0; }
+#map { position: absolute; inset: 0; background: var(--line); }
+.view { grid-area: view; padding: 14px max(16px, env(safe-area-inset-left, 0px)) 28px; outline: none; }
+@media (min-width: 900px) {
+  .layout { grid-template-columns: minmax(380px, 460px) 1fr; grid-template-areas: "view map"; }
+  .mapwrap { position: sticky; top: var(--hdr); height: calc(100dvh - var(--hdr)); border-bottom: 0; border-left: 1px solid var(--line); }
+  .view { padding: 18px 20px 40px; }
+}
+
+/* ---------- Search and filters ---------- */
+.search {
+  display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--r); padding: 0 12px; min-height: 44px;
+}
+.search svg { width: 18px; height: 18px; color: var(--faint); flex: none; }
+.search input { border: 0; background: none; outline: none; flex: 1; font-size: 16px; padding: 10px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
+.chip {
+  border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 13px;
+  font-size: 14px; font-weight: 500; min-height: 36px; cursor: pointer; white-space: nowrap;
+}
+.chip[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sortrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0 4px; color: var(--dim); font-size: 14px; }
+.sortrow select { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 8px; font-size: 14px; min-height: 36px; }
+
+/* ---------- Lists ---------- */
+.list { list-style: none; margin: 4px 0 0; padding: 0; }
+.row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; text-decoration: none;
+  padding: 11px 4px; border-bottom: 1px solid var(--line);
+}
+.row:hover { background: color-mix(in srgb, var(--card) 70%, transparent); }
+.row .t { font-weight: 600; line-height: 1.25; }
+.row .s { color: var(--dim); font-size: 14px; line-height: 1.35; margin-top: 2px; }
+.row .s span + span::before { content: '·'; margin: 0 6px; color: var(--faint); }
+.dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--sea) 14%, var(--card)); color: var(--sea); }
+.dot svg { width: 18px; height: 18px; }
+.mine {
+  font: 700 17px/1 var(--display); min-width: 34px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--lava); color: var(--lava-ink);
+}
+.empty { color: var(--dim); padding: 24px 4px; }
+.notice { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-top: 12px; }
+.notice h2 { margin: 0 0 6px; font: 700 22px/1.1 var(--display); }
+.notice p { margin: 0; color: var(--dim); }
+
+/* ---------- Waymark badges ---------- */
+.code {
+  font: 700 15px/1 var(--display); letter-spacing: .02em; white-space: nowrap; min-width: 64px; text-align: center;
+  padding: 0 8px; height: 30px; display: grid; place-items: center; border-radius: 6px;
+  background: var(--card); border: 1px solid var(--line); position: relative; overflow: hidden;
+}
+.code::before, .code::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; }
+.code::before { top: 0; background: #fff; }
+.code::after { bottom: 0; background: var(--mark, var(--faint)); }
+.code.gr { --mark: var(--gr); } .code.pr { --mark: var(--pr); } .code.sl { --mark: var(--sl); }
+.code.big { font-size: 20px; height: 40px; min-width: 88px; }
+
+/* ---------- Detail ---------- */
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); text-decoration: none; font-size: 15px; min-height: 36px; }
+.back svg { width: 16px; height: 16px; }
+.head { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+h1 { font: 700 clamp(28px, 6vw, 38px)/1.05 var(--display); margin: 0; text-wrap: balance; }
+.sub { color: var(--dim); margin: 6px 0 14px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+@media (min-width: 520px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.stat b { display: block; font: 700 26px/1.1 var(--display); white-space: nowrap; }
+.stat span { color: var(--dim); font-size: 13px; }
+.facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.facts dt { color: var(--dim); }
+.facts dd { margin: 0; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); text-decoration: none; font-weight: 600; font-size: 15px; cursor: pointer;
+}
+.btn svg { width: 16px; height: 16px; }
+.section { margin-top: 22px; }
+.section h2 { font: 700 20px/1.1 var(--display); margin: 0 0 8px; }
+.scorebar { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.scorebar button {
+  min-height: 44px; border: 1px solid var(--line); background: var(--card); border-radius: 8px;
+  font: 700 18px/1 var(--display); cursor: pointer; padding: 0;
+}
+.scorebar button.on { background: var(--lava); color: var(--lava-ink); border-color: var(--lava); }
+.scorebar button.in { background: color-mix(in srgb, var(--lava) 18%, var(--card)); }
+.scorenote { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 14px; margin-top: 6px; min-height: 32px; }
+.linkbtn { background: none; border: 0; color: var(--dim); text-decoration: underline; cursor: pointer; padding: 6px 0; }
+textarea {
+  width: 100%; min-height: 84px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
+  padding: 10px 12px; font-size: 16px; resize: vertical;
+}
+
+/* ---------- Map bits ---------- */
+.leaflet-container { font: 14px/1.4 var(--body); }
+.leaflet-popup-content { margin: 10px 14px; }
+.leaflet-popup-content a.pop { font-weight: 600; color: var(--ink); }
+.leaflet-popup-content .ps { color: #5c6166; font-size: 13px; }
+.foot { color: var(--faint); font-size: 13px; padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .foot { width: 460px; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }

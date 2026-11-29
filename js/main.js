@@ -1,0 +1,334 @@
+// Tenerife: hash router and views. Routes: #/trails, #/beaches, #/trail/<id>, #/beach/<id>.
+import { h, fold, debounce, km, m, markClass, KIND, SURFACE, yesNo, icon } from './util.js';
+import * as D from './data.js';
+import * as MV from './map.js';
+import { store, mine, setMine } from './store.js';
+
+const view = document.getElementById('view');
+const put = (...nodes) => view.append(...nodes.filter(Boolean)); // Element.append would print null as "null"
+let shown = '';            // signature of what the map currently draws, so views don't redraw it needlessly
+let fittedFor = '';       // which tab the map was last fitted to; switching tabs refits, filtering doesn't
+
+const F = {
+  trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
+  beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
+};
+const saveF = (k) => store.set(`f:${k}`, F[k]);
+
+const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
+const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
+const BSORT = { name: 'Name', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
+
+// ---------- filtering ----------
+
+function filterTrails(items) {
+  const f = F.trails, q = fold(f.q);
+  let out = items.filter((t) => (f.all || t.kind === 'walk')
+    && (f.len === 'any' || (t.km != null && (f.len === 'short' ? t.km < 5 : f.len === 'mid' ? t.km >= 5 && t.km <= 12 : t.km > 12)))
+    && (!q || fold([t.code, t.name, ...(t.munis || []), ...(t.areas || [])].join(' ')).includes(q)));
+  const by = {
+    code: () => 0,
+    name: (a, b) => a.name.localeCompare(b.name, 'es'),
+    short: (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9),
+    long: (a, b) => (b.km ?? -1) - (a.km ?? -1),
+    high: (a, b) => (b.alt_max ?? -1) - (a.alt_max ?? -1),
+    mine: (a, b) => (mine('trail', b.id)?.score ?? -1) - (mine('trail', a.id)?.score ?? -1),
+  }[f.sort] || (() => 0);
+  out = [...out].sort(by);
+  return out;
+}
+
+function filterBeaches(items) {
+  const f = F.beaches, q = fold(f.q);
+  const out = items.filter((b) => (!f.sand || b.surface === 'sand')
+    && (!f.dogs || ['yes', 'leashed', 'designated'].includes(String(b.dog || '').toLowerCase()))
+    && (!f.guard || String(b.lifeguard || '').toLowerCase() === 'yes')
+    && (!q || fold([b.name, b.name_en, b.alt_name, b.muni].join(' ')).includes(q)));
+  const by = {
+    name: (a, b) => a.name.localeCompare(b.name, 'es'),
+    muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
+    big: (a, b) => (b.area ?? -1) - (a.area ?? -1),
+    mine: (a, b) => (mine('beach', b.id)?.score ?? -1) - (mine('beach', a.id)?.score ?? -1),
+  }[f.sort];
+  return [...out].sort(by);
+}
+
+// ---------- map sync ----------
+
+async function drawTrails(list, extraId) {
+  const ids = new Set(list.map((t) => t.id));
+  if (extraId) ids.add(extraId);
+  const sig = `t|${[...ids].join(',')}`;
+  if (sig === shown) return;
+  const geo = await D.trailLines();
+  const all = (await D.trails())?.items || [];
+  const byId = new Map(all.map((t) => [t.id, t]));
+  MV.showTrails(geo, ids, (id) => popup(byId.get(id), 'trail'));
+  shown = sig;
+  if (fittedFor !== 'trails') { MV.fitVisible(); fittedFor = 'trails'; }
+}
+
+function drawBeaches(items) {
+  const sig = `b|${items.map((b) => b.id).join(',')}`;
+  if (sig === shown) return;
+  const byId = new Map(items.map((b) => [b.id, b]));
+  MV.showBeaches(items, (id) => popup(byId.get(id), 'beach'));
+  shown = sig;
+  if (fittedFor !== 'beaches') { MV.fitVisible(); fittedFor = 'beaches'; }
+}
+
+function popup(item, kind) {
+  if (!item) return h('div', {}, '');
+  const sub = kind === 'trail'
+    ? [item.code, km(item.km), item.alt_max != null ? `up to ${m(item.alt_max)}` : null]
+    : [item.muni, SURFACE[item.surface] || item.surface];
+  return h('div', {},
+    h('a', { class: 'pop', href: `#/${kind}/${encodeURIComponent(item.id)}` }, item.name),
+    h('div', { class: 'ps' }, sub.filter(Boolean).join(' · ')));
+}
+
+// ---------- shared bits ----------
+
+function tabs(active) {
+  for (const a of document.querySelectorAll('.tabs a')) a.classList.toggle('on', a.dataset.tab === active);
+  for (const a of document.querySelectorAll('.tabs a')) a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false');
+}
+
+function noData(what) {
+  return h('div', { class: 'notice' },
+    h('h2', {}, `${what} data is on its way`),
+    h('p', {}, 'The data job has not finished its first run yet. It downloads the Cabildo and OpenStreetMap data and builds the files this page reads; try again in a few minutes.'));
+}
+
+function searchBox(k, placeholder, onChange) {
+  const input = h('input', { type: 'search', placeholder, value: F[k].q, 'aria-label': placeholder, enterkeyhint: 'search' });
+  input.addEventListener('input', debounce(() => { F[k].q = input.value.trim(); saveF(k); onChange(); }, 160));
+  return h('label', { class: 'search' }, h('span', { html: icon.search }), input);
+}
+
+function chip(label, on, click) {
+  return h('button', { class: 'chip', type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick: click }, label);
+}
+
+function sortSelect(k, options, onChange) {
+  const sel = h('select', { 'aria-label': 'Sort by' },
+    Object.entries(options).map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
+  sel.addEventListener('change', () => { F[k].sort = sel.value; saveF(k); onChange(); });
+  return sel;
+}
+
+function scoreBadge(kind, id) {
+  const s = mine(kind, id)?.score;
+  return s ? h('span', { class: 'mine', title: 'My score' }, s) : h('span');
+}
+
+// ---------- list views ----------
+
+async function trailsView() {
+  tabs('trails');
+  const data = await D.trails();
+  view.replaceChildren();
+  if (!data) { view.append(noData('Trail')); MV.showTrails(null); shown = ''; return; }
+  const list = h('ul', { class: 'list' });
+  const count = h('span');
+  const chips = h('div', { class: 'chips' });
+  const render = () => {
+    const items = filterTrails(data.items);
+    count.textContent = `${items.length} ${items.length === 1 ? 'trail' : 'trails'}`;
+    chips.replaceChildren(
+      ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
+      chip('Bike & horse routes too', F.trails.all, () => { F.trails.all = !F.trails.all; saveF('trails'); render(); }),
+    );
+    list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, 'No trails match. Try a different search or length.')]));
+    MV.unfocus();
+    drawTrails(items);
+  };
+  put(
+    searchBox('trails', 'Search trails, codes, places', render),
+    chips,
+    h('div', { class: 'sortrow' }, count, sortSelect('trails', TSORT, render)),
+    list,
+  );
+  render();
+}
+
+function trailRow(t) {
+  const sub = [km(t.km), t.alt_max != null ? `↑ ${m(t.alt_max)}` : null, t.kind !== 'walk' ? KIND[t.kind] : null, (t.munis || []).slice(0, 2).join(', ') || null];
+  return h('li', {}, h('a', { class: 'row', href: `#/trail/${encodeURIComponent(t.id)}` },
+    h('span', { class: `code ${markClass(t.code)}` }, t.code || '—'),
+    h('div', {}, h('div', { class: 't' }, t.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s)))),
+    scoreBadge('trail', t.id)));
+}
+
+async function beachesView() {
+  tabs('beaches');
+  const data = await D.beaches();
+  view.replaceChildren();
+  if (!data) { view.append(noData('Beach')); MV.showBeaches([]); shown = ''; return; }
+  const list = h('ul', { class: 'list' });
+  const count = h('span');
+  const chips = h('div', { class: 'chips' });
+  const toggle = (k) => () => { F.beaches[k] = !F.beaches[k]; saveF('beaches'); render(); };
+  const render = () => {
+    const items = filterBeaches(data.items);
+    count.textContent = `${items.length} ${items.length === 1 ? 'beach' : 'beaches'}`;
+    chips.replaceChildren(
+      chip('Sand', F.beaches.sand, toggle('sand')),
+      chip('Dogs allowed', F.beaches.dogs, toggle('dogs')),
+      chip('Lifeguards', F.beaches.guard, toggle('guard')),
+    );
+    list.replaceChildren(...(items.length ? items.map(beachRow) : [h('li', { class: 'empty' }, 'No beaches match. Try fewer filters.')]));
+    MV.unfocus();
+    drawBeaches(items);
+  };
+  put(
+    searchBox('beaches', 'Search beaches or towns', render),
+    chips,
+    h('div', { class: 'sortrow' }, count, sortSelect('beaches', BSORT, render)),
+    list,
+  );
+  render();
+}
+
+function beachRow(b) {
+  const dog = yesNo(b.dog);
+  const sub = [b.muni, SURFACE[b.surface] || b.surface, dog && dog !== 'No' ? 'Dogs allowed' : null];
+  return h('li', {}, h('a', { class: 'row', href: `#/beach/${encodeURIComponent(b.id)}` },
+    h('span', { class: 'dot', html: icon.wave }),
+    h('div', {}, h('div', { class: 't' }, b.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s)))),
+    scoreBadge('beach', b.id)));
+}
+
+// ---------- detail views ----------
+
+function back(href, label) {
+  return h('a', { class: 'back', href }, h('span', { html: icon.back }), label);
+}
+
+function stat(value, label) {
+  return h('div', { class: 'stat' }, h('b', {}, value ?? '—'), h('span', {}, label));
+}
+
+function facts(pairs) {
+  const rows = pairs.filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length));
+  return rows.length ? h('dl', { class: 'facts' }, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, Array.isArray(v) ? v.join(', ') : v)])) : null;
+}
+
+function directions(lat, lon) {
+  return h('a', { class: 'btn', href: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`, target: '_blank', rel: 'noopener' },
+    h('span', { html: icon.route }), 'Directions');
+}
+
+function myRating(kind, id) {
+  const wrap = h('div', { class: 'section' }, h('h2', {}, 'My rating'));
+  const bar = h('div', { class: 'scorebar', role: 'group', 'aria-label': 'My score from 1 to 10' });
+  const note = h('div', { class: 'scorenote' });
+  const text = h('textarea', { placeholder: 'Notes for next time: parking, shade, best season…', 'aria-label': 'My notes' });
+  text.value = mine(kind, id)?.note || '';
+  const paint = () => {
+    const s = mine(kind, id)?.score || 0;
+    bar.replaceChildren(...Array.from({ length: 10 }, (_, i) => {
+      const n = i + 1;
+      return h('button', {
+        type: 'button', class: n === s ? 'on' : n < s ? 'in' : '', 'aria-pressed': n === s ? 'true' : 'false',
+        onclick: () => { setMine(kind, id, { score: n === s ? null : n }); paint(); },
+      }, n);
+    }));
+    note.replaceChildren(
+      h('span', {}, s ? `You gave it ${s}/10` : 'Not rated yet'),
+      s ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { setMine(kind, id, { score: null }); paint(); } }, 'Clear') : h('span'),
+    );
+  };
+  text.addEventListener('input', debounce(() => setMine(kind, id, { note: text.value }), 400));
+  paint();
+  wrap.append(bar, note, text);
+  return wrap;
+}
+
+async function trailView(id) {
+  tabs('trails');
+  const t = await D.trailById(id);
+  view.replaceChildren();
+  if (!t) { view.append(back('#/trails', 'All trails'), h('p', { class: 'empty' }, 'That trail is not in the data.')); return; }
+  await drawTrails(filterTrails((await D.trails()).items), t.id);
+  const onMap = MV.focus(t.id);
+  if (!onMap && t.start) MV.showPoint(t.start[0], t.start[1]);
+  const links = h('div', { class: 'links' },
+    t.start ? directions(t.start[0], t.start[1]) : null,
+    h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), 'Status on Tenerife ON'),
+    t.osm ? h('a', { class: 'btn', href: `https://www.openstreetmap.org/relation/${t.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap') : null);
+  put(
+    back('#/trails', 'All trails'),
+    h('div', { class: 'head' }, t.code ? h('span', { class: `code big ${markClass(t.code)}` }, t.code) : null, h('h1', {}, t.name)),
+    h('p', { class: 'sub' }, [KIND[t.kind], (t.munis || []).join(', ')].filter(Boolean).join(' · ')),
+    h('div', { class: 'stats' }, stat(km(t.km), 'Distance'), stat(m(t.alt_max), 'Highest point'), stat(m(t.alt_min), 'Lowest point'), stat(m(t.gain), 'Height difference')),
+    facts([['Type', t.type], ['Natural areas', t.areas], ['From', t.from], ['To', t.to], ['Difficulty', t.difficulty], ['Duration', t.duration]]),
+    t.description ? h('p', {}, t.description) : null,
+    onMap ? null : h('p', { class: 'empty' }, 'This trail has no line on the map in the data yet.'),
+    links,
+    myRating('trail', t.id),
+  );
+  window.scrollTo({ top: 0 });
+}
+
+function size(area) {
+  if (!area) return null;
+  return area >= 10000 ? `${(area / 10000).toFixed(1)} ha` : `${Math.round(area / 10) * 10} m²`;
+}
+
+function wiki(tag) {
+  const mt = /^([a-z-]+):(.+)$/.exec(tag || '');
+  return mt ? `https://${mt[1]}.wikipedia.org/wiki/${encodeURIComponent(mt[2].replace(/ /g, '_'))}` : null;
+}
+
+async function beachView(id) {
+  tabs('beaches');
+  const b = await D.beachById(id);
+  view.replaceChildren();
+  if (!b) { view.append(back('#/beaches', 'All beaches'), h('p', { class: 'empty' }, 'That beach is not in the data.')); return; }
+  const list = filterBeaches((await D.beaches()).items);
+  drawBeaches(list.some((x) => x.id === b.id) ? list : [...list, b]);
+  MV.focus(b.id);
+  const w = wiki(b.wikipedia);
+  put(
+    back('#/beaches', 'All beaches'),
+    h('div', { class: 'head' }, h('span', { class: 'dot', html: icon.wave }), h('h1', {}, b.name)),
+    h('p', { class: 'sub' }, [b.muni, b.name_en && b.name_en !== b.name ? b.name_en : null].filter(Boolean).join(' · ')),
+    facts([['Surface', SURFACE[b.surface] || b.surface], ['Dogs', yesNo(b.dog)], ['Lifeguards', yesNo(b.lifeguard)],
+      ['Wheelchair access', yesNo(b.wheelchair)], ['Nudism', yesNo(b.nudism)], ['Size', size(b.area)], ['Also called', b.alt_name]]),
+    h('div', { class: 'links' },
+      directions(b.lat, b.lon),
+      h('a', { class: 'btn', href: `https://www.openstreetmap.org/${b.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap'),
+      w ? h('a', { class: 'btn', href: w, target: '_blank', rel: 'noopener' }, 'Wikipedia') : null),
+    myRating('beach', b.id),
+  );
+  window.scrollTo({ top: 0 });
+}
+
+// ---------- router ----------
+
+async function route() {
+  const [, kind, raw] = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash) || [];
+  const id = raw ? decodeURIComponent(raw) : null;
+  try {
+    if (kind === 'trail' && id) await trailView(id);
+    else if (kind === 'beach' && id) await beachView(id);
+    else if (kind === 'beaches') await beachesView();
+    else await trailsView();
+  } catch (e) {
+    console.error(e);
+    view.replaceChildren(h('div', { class: 'notice' }, h('h2', {}, 'Something went wrong'), h('p', {}, String(e.message || e))));
+  }
+  MV.refresh();
+}
+
+async function footer() {
+  const meta = await D.meta();
+  const el = document.getElementById('updated');
+  if (meta?.built && el) el.textContent = `Data updated ${new Date(meta.built).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+
+MV.init();
+window.addEventListener('hashchange', route);
+route();
+footer();

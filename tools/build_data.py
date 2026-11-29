@@ -1,0 +1,550 @@
+"""Build the app's data files from the raw downloads (see tools/fetch_data.py).
+
+  data/trails.json      one record per trail: code, name, kind, km, altitudes, gain, natural areas,
+                        municipalities, start point, bounding box, OSM match
+  data/trails.geojson   simplified trail lines (id only), loaded by the map
+  data/beaches.json     one record per named beach: municipality, position, surface, dogs, lifeguards...
+  data/meta.json        when and from what each file was built, plus the Cabildo column mapping
+  data/raw/             small raw copies worth keeping in the repo (Cabildo CSV and data dictionary)
+
+Trails come from the Cabildo's "Itinerarios" dataset when it downloaded; its GeoJSON has values shifted
+against their field names after the third column, so attributes are taken from the CSV and only the
+geometry from the GeoJSON, joined on whichever early GeoJSON field matches a CSV column. Without the
+Cabildo files, trails come from OpenStreetMap hiking routes, unless the current files already came from
+the Cabildo, in which case they are kept as they are.
+
+Usage:  python3 tools/build_data.py [RAW_DIR]
+"""
+import csv, io, json, pathlib, re, statistics, sys, time, unicodedata
+
+from pyproj import Geod, Transformer
+import numpy as np
+from shapely import force_2d
+from shapely import transform as shp_transform
+from shapely.geometry import LineString, MultiLineString, Point, Polygon, MultiPolygon, mapping, shape
+from shapely.ops import linemerge, polygonize, unary_union
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RAW = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'raw')
+OUT = ROOT / 'data'
+GEOD = Geod(ellps='WGS84')
+BBOX = (-16.95, 27.98, -16.08, 28.62)  # west, south, east, north
+SIMPLIFY = 0.00003                     # degrees, about 3 m
+
+
+# ---------- small helpers ----------
+
+def now():
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+def fold(s):
+    s = unicodedata.normalize('NFKD', str(s or ''))
+    return ''.join(c for c in s if not unicodedata.combining(c)).lower()
+
+
+def key(s):
+    return re.sub(r'[^a-z0-9]+', '_', fold(s)).strip('_')
+
+
+def slug(s):
+    return re.sub(r'[^a-z0-9]+', '-', fold(s)).strip('-')
+
+
+def codekey(s):
+    return re.sub(r'[^A-Z0-9]', '', fold(s).upper())
+
+
+def num(v, whole=False):
+    """'12,5' / '1.234,5' / '12.5 km' / '' -> float or None.
+    whole=True for values in metres (altitudes, gain), where '1.250' is Spanish for 1250."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = re.sub(r'[^0-9,.\-]', '', str(v))
+    if not s or s in '-.,':
+        return None
+    if whole and re.fullmatch(r'-?\d{1,3}(\.\d{3})+', s):
+        s = s.replace('.', '')
+    elif ',' in s and '.' in s:
+        s = s.replace('.', '').replace(',', '.')
+    elif ',' in s:
+        s = s.replace(',', '.')
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def clean(v):
+    v = (str(v).strip() if v is not None else '')
+    return v or None
+
+
+def rnd(coords, nd=5):
+    if isinstance(coords, (list, tuple)) and coords and isinstance(coords[0], (int, float)):
+        return [round(coords[0], nd), round(coords[1], nd)]
+    return [rnd(c, nd) for c in coords]
+
+
+def km_of(geom):
+    return round(GEOD.geometry_length(geom) / 1000, 2) if geom and not geom.is_empty else None
+
+
+def lines_of(geom):
+    if geom is None or geom.is_empty:
+        return []
+    if isinstance(geom, LineString):
+        return [geom]
+    if isinstance(geom, MultiLineString):
+        return list(geom.geoms)
+    if hasattr(geom, 'geoms'):
+        return [l for g in geom.geoms for l in lines_of(g)]
+    if isinstance(geom, (Polygon, MultiPolygon)):
+        return lines_of(geom.boundary)
+    return []
+
+
+def multiline(lines):
+    lines = [l for l in lines if l is not None and not l.is_empty and l.length > 0]
+    if not lines:
+        return None
+    merged = linemerge(MultiLineString(lines))
+    return merged if isinstance(merged, MultiLineString) else MultiLineString([merged])
+
+
+def bbox_of(geom):
+    w, s, e, n = geom.bounds
+    return [round(s, 5), round(w, 5), round(n, 5), round(e, 5)]
+
+
+def write(name, obj):
+    p = OUT / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(obj, ensure_ascii=False, separators=(',', ':')) + '\n')
+    print(f'wrote {name}: {p.stat().st_size:,} bytes')
+
+
+def load_json(name):
+    p = RAW / name
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_bytes())
+    except ValueError:
+        return None
+
+
+# ---------- OpenStreetMap ----------
+
+def osm_way_line(member):
+    pts = [(g['lon'], g['lat']) for g in member.get('geometry') or [] if g]
+    return LineString(pts) if len(pts) >= 2 else None
+
+
+def osm_polygon(el):
+    if el['type'] == 'way':
+        pts = [(g['lon'], g['lat']) for g in el.get('geometry') or [] if g]
+        if len(pts) >= 4 and pts[0] == pts[-1]:
+            p = Polygon(pts)
+            return p if p.is_valid else p.buffer(0)
+        return None
+    if el['type'] == 'relation':
+        outer = [osm_way_line(m) for m in el.get('members', []) if m.get('type') == 'way' and m.get('role') in ('outer', '')]
+        inner = [osm_way_line(m) for m in el.get('members', []) if m.get('type') == 'way' and m.get('role') == 'inner']
+        outer_polys = list(polygonize([l for l in outer if l]))
+        if not outer_polys:
+            return None
+        poly = unary_union(outer_polys)
+        inner_polys = list(polygonize([l for l in inner if l]))
+        if inner_polys:
+            poly = poly.difference(unary_union(inner_polys))
+        return poly if poly.is_valid else poly.buffer(0)
+    return None
+
+
+def load_municipalities():
+    js = load_json('osm_municipalities.json')
+    out = []
+    for el in (js or {}).get('elements', []):
+        name = (el.get('tags') or {}).get('name')
+        poly = osm_polygon(el) if name else None
+        if poly is None or poly.is_empty:
+            continue
+        c = poly.representative_point()
+        if BBOX[0] <= c.x <= BBOX[2] and BBOX[1] <= c.y <= BBOX[3]:
+            out.append((name, poly))
+    return out
+
+
+def muni_of_point(pt, munis):
+    best, dist = None, 1e9
+    for name, poly in munis:
+        if poly.contains(pt):
+            return name
+        d = poly.distance(pt)
+        if d < dist:
+            best, dist = name, d
+    return best if dist < 0.02 else None  # about 2 km: beach nodes drawn just off the coast
+
+
+def munis_of_line(geom, munis):
+    hits = []
+    for name, poly in munis:
+        if poly.intersects(geom):
+            hits.append((GEOD.geometry_length(poly.intersection(geom)), name))
+    return [n for _, n in sorted(hits, reverse=True) if _ > 50]
+
+
+def load_osm_routes():
+    js = load_json('osm_routes.json')
+    routes = []
+    for el in (js or {}).get('elements', []):
+        if el.get('type') != 'relation':
+            continue
+        t = el.get('tags') or {}
+        lines = [osm_way_line(m) for m in el.get('members', []) if m.get('type') == 'way' and m.get('role') not in ('platform', 'stop')]
+        geom = multiline([l for l in lines if l])
+        if geom is None or not (t.get('name') or t.get('ref')):
+            continue
+        routes.append({'osm': el['id'], 'tags': t, 'geom': geom})
+    return routes
+
+
+# ---------- Cabildo ----------
+
+def read_csv(path):
+    raw = path.read_bytes()
+    for enc in ('utf-8-sig', 'cp1252', 'latin-1'):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    # Pick the delimiter from the header line: data rows hold decimal commas ("12,5") that fool csv.Sniffer.
+    header = text.split('\n', 1)[0]
+    delim = max(';,\t|', key=header.count)
+    rows = list(csv.DictReader(io.StringIO(text), delimiter=delim))
+    for r in rows:
+        r.pop(None, None)  # cells beyond the header (an unquoted delimiter inside a value)
+    return (rows[0].keys() if rows else []), rows, enc
+
+
+COLUMNS = {  # field -> regexes tried in order against the normalised header
+    'code': [r'^(matricula|codigo_sendero|cod_sendero|codigo|cod|ref|referencia)$', r'matricula', r'^cod'],
+    'name': [r'^(nombre|denominacion|nombre_sendero|nombre_itinerario|titulo|name)$', r'^nombre', r'denominacion'],
+    'km': [r'^(distancia|longitud|distancia_km|longitud_km|km)$', r'^distancia', r'^longitud'],
+    'alt_min': [r'(altitud|cota|altura).*min', r'min.*(altitud|cota|altura)'],
+    'alt_max': [r'(altitud|cota|altura).*max', r'max.*(altitud|cota|altura)'],
+    'gain': [r'desnivel'],
+    'type': [r'^(tipo|tipologia|modalidad|clase|categoria|tipo_itinerario|tipo_de_itinerario)$', r'^tipo', r'modalidad'],
+    'areas': [r'espacio', r'^enp'],
+    'munis': [r'municipio'],
+    'difficulty': [r'dificultad'],
+    'duration': [r'duracion', r'tiempo'],
+    'description': [r'descripcion', r'observacion'],
+    'start_name': [r'(inicio|origen|salida)'],
+    'end_name': [r'(llegada|destino|final)'],
+}
+
+
+def map_columns(headers):
+    normed = {h: key(h) for h in headers}
+    used, out = set(), {}
+    for field, pats in COLUMNS.items():
+        for pat in pats:
+            hit = next((h for h, k in normed.items() if h not in used and re.search(pat, k)), None)
+            if hit:
+                out[field] = hit
+                used.add(hit)
+                break
+    return out
+
+
+def kind_of(code, typ, name):
+    t, c = fold(f'{typ or ""} {name or ""}'), codekey(code)
+    if re.match(r'^(PR|SL|GR)', c):
+        return 'walk'
+    if 'bici' in t or 'btt' in t or 'cicl' in t or c.startswith('BC'):
+        return 'bike'
+    if 'caball' in t or 'ecuestre' in t or 'hipic' in t:
+        return 'horse'
+    if 'motor' in t or 'vehicul' in t:
+        return 'motor'
+    return 'walk'
+
+
+def cabildo_geometry(rows, cols, report):
+    """Geometry per CSV row index, joined through the first reliable GeoJSON fields."""
+    js = load_json('itinerarios.geojson')
+    if not js:
+        return None
+    feats = js.get('features') or []
+    crs = ((js.get('crs') or {}).get('properties') or {}).get('name', '')
+    sample = next((f['geometry'] for f in feats if f.get('geometry')), None)
+    first = sample['coordinates'] if sample else [0, 0]
+    while isinstance(first, list) and first and isinstance(first[0], list):
+        first = first[0]
+    tf = None
+    if abs(first[0]) > 180 or abs(first[1]) > 90:
+        m = re.search(r'(\d{4,5})\s*$', crs)
+        epsg = int(m.group(1)) if m and m.group(1) not in ('4326', '84') else 32628  # REGCAN95 / UTM 28N
+        proj = Transformer.from_crs(epsg, 4326, always_xy=True)
+        tf = lambda c: np.column_stack(proj.transform(c[:, 0], c[:, 1]))  # noqa: E731
+        report['geojson_crs'] = f'EPSG:{epsg} reprojected'
+    else:
+        report['geojson_crs'] = crs or 'lon/lat'
+    gkeys = list((feats[0].get('properties') or {}).keys())[:3] if feats else []
+    report['geojson_keys'] = list((feats[0].get('properties') or {}).keys()) if feats else []
+    report['geojson_first_props'] = (feats[0].get('properties') or {}) if feats else {}
+
+    # Find the (GeoJSON key, CSV column) pair whose values overlap most.
+    best = (0, None, None)
+    for gk in gkeys:
+        gvals = [codekey(f.get('properties', {}).get(gk)) for f in feats]
+        gset = {v for v in gvals if v}
+        if len(gset) < 0.5 * len(feats):
+            continue
+        for h in rows[0].keys():
+            cset = {codekey(r.get(h)) for r in rows if codekey(r.get(h))}
+            score = len(gset & cset) / max(1, len(gset))
+            if score > best[0]:
+                best = (score, gk, h)
+    geoms = {}
+    if best[0] >= 0.6:
+        score, gk, h = best
+        report['join'] = {'geojson': gk, 'csv': h, 'match': round(score, 3)}
+        by_val = {}
+        for i, r in enumerate(rows):
+            by_val.setdefault(codekey(r.get(h)), []).append(i)
+        for f in feats:
+            idx = by_val.get(codekey((f.get('properties') or {}).get(gk)))
+            if idx and f.get('geometry'):
+                g = force_2d(shape(f['geometry']))
+                if tf:
+                    g = shp_transform(g, tf)
+                for i in idx:
+                    geoms.setdefault(i, []).extend(lines_of(g))
+    elif len(feats) == len(rows):
+        report['join'] = {'by': 'row order', 'warning': 'no matching id field; check a few trails on the map'}
+        for i, f in enumerate(feats):
+            if f.get('geometry'):
+                g = force_2d(shape(f['geometry']))
+                geoms[i] = lines_of(shp_transform(g, tf) if tf else g)
+    else:
+        report['join'] = {'by': None, 'warning': f'{len(feats)} features vs {len(rows)} rows and no id match'}
+    return {i: multiline(ls) for i, ls in geoms.items()}
+
+
+def cabildo_trails(osm_routes, munis, report):
+    p = RAW / 'itinerarios.csv'
+    if not p.exists():
+        return None
+    headers, rows, enc = read_csv(p)
+    if not rows:
+        return None
+    cols = map_columns(headers)
+    report.update({'csv_encoding': enc, 'csv_rows': len(rows), 'csv_headers': list(headers), 'columns': cols,
+                   'csv_sample': rows[:2]})
+    geoms = cabildo_geometry(rows, cols, report) or {}
+    v = lambda r, f: clean(r.get(cols[f])) if f in cols else None  # noqa: E731
+    kms = [num(v(r, 'km')) for r in rows if num(v(r, 'km'))]
+    metres = bool(kms) and statistics.median(kms) > 300
+    osm_by_code = {codekey(r['tags'].get('ref')): r for r in osm_routes if r['tags'].get('ref')}
+    out, seen = [], set()
+    for i, r in enumerate(rows):
+        code, name = v(r, 'code'), v(r, 'name')
+        if not (code or name):
+            continue
+        geom = geoms.get(i)
+        match = osm_by_code.get(codekey(code)) if code else None
+        if geom is None and match:
+            geom = match['geom']
+        km = num(v(r, 'km'))
+        km = round(km / 1000, 2) if (km and metres) else (round(km, 2) if km else km_of(geom))
+        rec = {
+            'id': None, 'code': code, 'name': name or code, 'kind': kind_of(code, v(r, 'type'), name),
+            'type': v(r, 'type'), 'km': km,
+            'alt_min': num(v(r, 'alt_min'), True), 'alt_max': num(v(r, 'alt_max'), True), 'gain': num(v(r, 'gain'), True),
+            'difficulty': v(r, 'difficulty'), 'duration': v(r, 'duration'),
+            'areas': [a.strip() for a in re.split(r'[;,|/]', v(r, 'areas') or '') if a.strip()],
+            'from': v(r, 'start_name'), 'to': v(r, 'end_name'), 'description': v(r, 'description'),
+            'munis': [m.strip() for m in re.split(r'[;,|]', v(r, 'munis') or '') if m.strip()],
+            'osm': match['osm'] if match else None, 'src': 'cabildo', '_geom': geom,
+        }
+        rec['id'] = unique(slug(code or name), seen)
+        out.append(rec)
+    finish_trails(out, munis)
+    return out
+
+
+def osm_trails(osm_routes, munis):
+    out, seen = [], set()
+    for r in osm_routes:
+        t = r['tags']
+        name, ref = t.get('name'), t.get('ref')
+        out.append({
+            'id': unique(slug(ref or name), seen), 'code': ref, 'name': name or ref, 'kind': 'walk',
+            'type': t.get('network'), 'km': num(t.get('distance')) or km_of(r['geom']),
+            'alt_min': None, 'alt_max': None, 'gain': num(t.get('ascent')),
+            'difficulty': t.get('sac_scale') or t.get('difficulty'), 'duration': t.get('duration'),
+            'areas': [], 'from': t.get('from'), 'to': t.get('to'), 'description': t.get('description'),
+            'munis': [], 'osm': r['osm'], 'src': 'osm', '_geom': r['geom'],
+        })
+    finish_trails(out, munis)
+    return out
+
+
+def unique(base, seen):
+    base = base or 'item'
+    s, n = base, 2
+    while s in seen:
+        s, n = f'{base}-{n}', n + 1
+    seen.add(s)
+    return s
+
+
+def finish_trails(trails, munis):
+    for t in trails:
+        g = t['_geom']
+        if g is not None and not g.is_empty:
+            first = g.geoms[0].coords[0]
+            last = g.geoms[-1].coords[-1]
+            t['start'] = [round(first[1], 5), round(first[0], 5)]
+            t['end'] = [round(last[1], 5), round(last[0], 5)]
+            t['bbox'] = bbox_of(g)
+            if not t['munis'] and munis:
+                t['munis'] = munis_of_line(g, munis)
+        else:
+            t['start'] = t['end'] = t['bbox'] = None
+
+
+def trails_geojson(trails):
+    feats = []
+    for t in trails:
+        g = t.pop('_geom')
+        if g is None or g.is_empty:
+            continue
+        s = g.simplify(SIMPLIFY, preserve_topology=False)
+        s = multiline(lines_of(s)) or g
+        feats.append({'type': 'Feature', 'id': t['id'], 'properties': {'id': t['id'], 'kind': t['kind']},
+                      'geometry': {'type': 'MultiLineString', 'coordinates': rnd(mapping(s)['coordinates'])}})
+    return {'type': 'FeatureCollection', 'features': feats}
+
+
+# ---------- beaches ----------
+
+SURFACE = {'sand': 'sand', 'fine_gravel': 'gravel', 'gravel': 'gravel', 'pebblestone': 'pebbles', 'pebbles': 'pebbles',
+           'shingle': 'pebbles', 'stone': 'rocks', 'rock': 'rocks', 'rocks': 'rocks', 'concrete': 'concrete',
+           'paving_stones': 'concrete', 'paved': 'concrete', 'boulders': 'rocks'}
+
+
+def beaches(munis, report):
+    js = load_json('osm_beaches.json')
+    if not js:
+        return None
+    island = unary_union([p for _, p in munis]) if munis else None
+    items, unnamed, outside = [], 0, 0
+    for el in js.get('elements', []):
+        t = el.get('tags') or {}
+        name = t.get('name')
+        if not name:
+            unnamed += 1
+            continue
+        if el['type'] == 'node':
+            poly, pt = None, Point(el['lon'], el['lat'])
+        else:
+            poly = osm_polygon(el)
+            if poly is not None and not poly.is_empty:
+                pt = poly.representative_point()
+            else:
+                pts = [(g['lon'], g['lat']) for g in el.get('geometry') or [] if g]
+                if not pts:
+                    continue
+                pt = LineString(pts).centroid if len(pts) > 1 else Point(pts[0])
+        if island is not None and island.distance(pt) > 0.02:
+            outside += 1
+            continue
+        items.append({
+            'name': name, 'name_en': t.get('name:en'), 'alt_name': t.get('alt_name'),
+            'muni': muni_of_point(pt, munis) if munis else None,
+            'lat': round(pt.y, 5), 'lon': round(pt.x, 5),
+            'area': round(abs(GEOD.geometry_area_perimeter(poly)[0])) if poly is not None and not poly.is_empty else None,
+            'surface': SURFACE.get((t.get('surface') or '').split(';')[0], t.get('surface')),
+            'dog': t.get('dog'), 'lifeguard': t.get('supervised') or t.get('lifeguard'),
+            'nudism': t.get('nudism'), 'access': t.get('access'), 'wheelchair': t.get('wheelchair'),
+            'wikidata': t.get('wikidata'), 'wikipedia': t.get('wikipedia'), 'website': t.get('website'),
+            'osm': f"{el['type']}/{el['id']}",
+        })
+    # One record per beach: the same name drawn as both a point and an area, or split in pieces.
+    merged = []
+    for b in sorted(items, key=lambda x: -(x['area'] or 0)):
+        twin = next((m for m in merged if fold(m['name']) == fold(b['name'])
+                     and GEOD.inv(m['lon'], m['lat'], b['lon'], b['lat'])[2] < 400), None)
+        if twin:
+            for k, val in b.items():
+                if twin.get(k) is None and val is not None:
+                    twin[k] = val
+            continue
+        merged.append(b)
+    seen = set()
+    for b in sorted(merged, key=lambda x: (x['muni'] or '', x['name'], x['lon'])):
+        b['id'] = unique(slug(f"{b['name']} {b['muni'] or ''}"), seen)
+    report.update({'named': len(merged), 'unnamed_skipped': unnamed, 'outside_skipped': outside})
+    return sorted(merged, key=lambda x: x['id'])
+
+
+# ---------- main ----------
+
+def main():
+    meta_path = OUT / 'meta.json'
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    fetch = load_json('fetch_report.json') or {}
+    meta['fetch'] = fetch
+    munis = load_municipalities()
+    meta['municipalities'] = len(munis)
+    routes = load_osm_routes()
+
+    # Trails
+    rep = {}
+    trails = cabildo_trails(routes, munis, rep)
+    prev_src = (meta.get('trails') or {}).get('source')
+    if trails:
+        src = 'cabildo'
+    elif prev_src == 'cabildo':
+        trails, src = None, None
+        print('Cabildo files missing this run; keeping the current Cabildo-based trails')
+    elif routes:
+        trails, src = osm_trails(routes, munis), 'osm'
+    else:
+        trails, src = None, None
+    if trails:
+        geo = trails_geojson(trails)
+        trails.sort(key=lambda t: (t['kind'] != 'walk', codekey(t['code'] or 'ZZZ'), fold(t['name'])))
+        write('trails.json', {'updated': now(), 'source': src, 'items': trails})
+        write('trails.geojson', geo)
+        meta['trails'] = {'updated': now(), 'source': src, 'count': len(trails),
+                          'with_geometry': len(geo['features']), 'osm_routes': len(routes), 'cabildo': rep or None}
+        for f in ('itinerarios.csv', 'itinerarios_diccionario.json'):
+            if (RAW / f).exists():
+                (OUT / 'raw').mkdir(parents=True, exist_ok=True)
+                (OUT / 'raw' / f).write_bytes((RAW / f).read_bytes())
+
+    # Beaches
+    brep = {}
+    bs = beaches(munis, brep)
+    if bs:
+        write('beaches.json', {'updated': now(), 'source': 'osm', 'items': bs})
+        meta['beaches'] = {'updated': now(), 'source': 'osm', 'count': len(bs), **brep}
+    else:
+        print('No beach data this run; keeping the current file')
+
+    meta['built'] = now()
+    write('meta.json', meta)
+    if not (OUT / 'trails.json').exists() and not (OUT / 'beaches.json').exists():
+        sys.exit('no data could be built')
+
+
+if __name__ == '__main__':
+    main()

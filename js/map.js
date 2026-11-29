@@ -1,0 +1,114 @@
+// The one Leaflet map, shared by every view. Lines and markers draw on a canvas with a wide click
+// tolerance so thin trails are easy to tap on a phone.
+import { store } from './store.js';
+
+const L = window.L;
+let map, canvas, trailLayer, beachLayer, focused = null;
+const lines = new Map();
+const dots = new Map();
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+export function init() {
+  map = L.map('map', { zoomControl: true, worldCopyJump: false, minZoom: 9 }).setView([28.29, -16.56], 10);
+  canvas = L.canvas({ tolerance: 10 });
+  const bases = {
+    Streets: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }),
+    Terrain: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      maxZoom: 17, subdomains: 'abc',
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+    }),
+  };
+  (bases[store.get('base', 'Terrain')] || bases.Terrain).addTo(map);
+  L.control.layers(bases, null, { position: 'topright' }).addTo(map);
+  map.attributionControl.setPrefix(false); // Leaflet is credited in the README; keeps the map's credit line short
+  map.on('baselayerchange', (e) => store.set('base', e.name));
+  map.setMaxBounds([[27.6, -17.4], [29.0, -15.6]]);
+  window.addEventListener('resize', () => map.invalidateSize());
+  return map;
+}
+
+function trailStyle(kind, on) {
+  const color = on ? css('--lava') : kind === 'walk' ? css('--laurel') : css('--faint');
+  return {
+    color, weight: on ? 6 : kind === 'walk' ? 3 : 2.5, opacity: on ? 1 : 0.85,
+    dashArray: kind === 'bike' ? '7 6' : kind === 'horse' ? '2 6' : null, lineCap: 'round',
+  };
+}
+
+function beachStyle(on) {
+  return { radius: on ? 10 : 7, color: '#fff', weight: 2, fillColor: on ? css('--lava') : css('--sea'), fillOpacity: 1 };
+}
+
+function clearLayers() {
+  if (trailLayer) { trailLayer.remove(); trailLayer = null; }
+  if (beachLayer) { beachLayer.remove(); beachLayer = null; }
+  lines.clear(); dots.clear(); focused = null;
+  map.closePopup();
+}
+
+// geojson: FeatureCollection from data/trails.geojson; visible: Set of ids; popup(id) -> Element.
+export function showTrails(geojson, visible, popup) {
+  clearLayers();
+  if (!geojson) return;
+  trailLayer = L.geoJSON(geojson, {
+    renderer: canvas,
+    filter: (f) => visible.has(f.properties.id),
+    style: (f) => trailStyle(f.properties.kind, false),
+    onEachFeature: (f, layer) => {
+      lines.set(f.properties.id, layer);
+      layer.on('click', (e) => L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(popup(f.properties.id)).openOn(map));
+    },
+  }).addTo(map);
+}
+
+// items: beach records with lat/lon; popup(id) -> Element.
+export function showBeaches(items, popup) {
+  clearLayers();
+  beachLayer = L.layerGroup().addTo(map);
+  for (const b of items) {
+    const dot = L.circleMarker([b.lat, b.lon], { renderer: canvas, ...beachStyle(false) }).addTo(beachLayer);
+    dot.on('click', () => L.popup({ maxWidth: 260, offset: [0, -4] }).setLatLng([b.lat, b.lon]).setContent(popup(b.id)).openOn(map));
+    dots.set(b.id, dot);
+  }
+}
+
+export function focus(id, { fit = true } = {}) {
+  unfocus();
+  const line = lines.get(id);
+  const dot = dots.get(id);
+  if (line) {
+    line.setStyle(trailStyle(line.feature.properties.kind, true));
+    line.bringToFront();
+    focused = { line };
+    if (fit) map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 15 });
+  } else if (dot) {
+    dot.setStyle(beachStyle(true));
+    dot.bringToFront();
+    focused = { dot };
+    if (fit) map.setView(dot.getLatLng(), Math.max(map.getZoom(), 14));
+  }
+  return Boolean(line || dot);
+}
+
+export function unfocus() {
+  if (focused?.line) focused.line.setStyle(trailStyle(focused.line.feature.properties.kind, false));
+  if (focused?.dot) focused.dot.setStyle(beachStyle(false));
+  focused = null;
+}
+
+export function fitVisible() {
+  const layer = trailLayer || beachLayer;
+  if (!layer) return;
+  const b = trailLayer ? trailLayer.getBounds() : L.featureGroup([...dots.values()]).getBounds();
+  if (b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 13 });
+}
+
+export function showPoint(lat, lon, zoom = 14) {
+  map.setView([lat, lon], zoom);
+}
+
+export function refresh() {
+  map.invalidateSize();
+}
