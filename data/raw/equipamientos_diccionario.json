@@ -1,0 +1,52 @@
+{
+  "@context": "http://www.w3.org/ns/csvw",
+  "@type": "Table",
+  "dc:description": "Diccionario de datos",
+  "dc:creator": "Servicio Técnico de Planificación y Proyectos Forestales. Unidad Orgánica de Uso Público y Recursos Informáticos",
+  "tableSchema": {
+    "columns": [
+      {
+        "name": "equipamiento_nombre",
+        "datatype": "text",
+        "title": "",
+        "dc:description": "Nombre del equipamiento"
+      },
+      {
+        "name": "equipamiento_tipo",
+        "datatype": "text",
+        "title": "",
+        "dc:description": "Tipo del equipamiento. Valores: área de descanso, área recreativa, campamento, zona de acampada, zona de aparcamiento"
+      },
+      {
+        "name": "municipio_nombre",
+        "datatype": "text",
+        "title": "",
+        "dc:description": "Municipio donde se ubica el equipamiento"
+      },
+      {
+        "name": "espacio_natural_nombre",
+        "datatype": "text",
+        "title": "",
+        "dc:description": "Nombre del espacio natural protegido en el que está ubicado el equipamiento"
+      },
+      {
+        "name": "puntos_interes",
+        "datatype": "text",
+        "title": "",
+        "dc:description": "Nombre de los  puntos de interés (punto_interes_nombre) cercanos al equipamiento."
+      },
+      {
+        "name": "latitud",
+        "datatype": "numeric",
+        "title": "",
+        "dc:description": "Coordenada geográfica del equipamiento. Latitud en grados decimales."
+      },
+      {
+        "name": "longitud",
+        "datatype": "numeric",
+        "title": "",
+        "dc:description": "Coordenada geográfica del equipamiento. Longitud en grados decimales."
+      }
+    ]
+  }
+}
