@@ -389,7 +389,7 @@ async function placeView(id) {
     h('div', { class: 'links' },
       directions(p.lat, p.lon),
       p.src === 'cabildo'
-        ? h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), 'Permits & status on Tenerife ON')
+        ? h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), cat === 'camp' ? 'Permits & status on Tenerife ON' : 'Status on Tenerife ON')
         : null,
       /^https?:\/\//.test(site || '') ? h('a', { class: 'btn', href: site, target: '_blank', rel: 'noopener' }, 'Website') : null,
       p.osm ? h('a', { class: 'btn', href: `https://www.openstreetmap.org/${p.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap') : null),
