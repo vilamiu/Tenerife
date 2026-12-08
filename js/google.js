@@ -77,9 +77,9 @@ export async function placeId(item, kind = 'picnic') {
 
 // ---------- Google score, for sorting ----------
 // Rating and review count read through the Places API (a "Place Details Enterprise" request, 1,000 free a
-// month). The user's choice, knowing Google's EEA terms don't list sorting by rating as a permitted use.
-// Each phone keeps a score for 30 days and only fetches when "Google score" sorting is chosen, so two
-// people stay well under the free allowance (~200 places).
+// month). The user's choice, knowing Google's EEA terms don't list this as a permitted use.
+// Each phone saves every score for 30 days; lists show and sort by the saved scores, and only places
+// without one (or with one over 30 days old) are fetched. ~200 places per phone a month, under the 1,000.
 const SCORE_DAYS = 30;
 export function cachedScore(item, kind) {
   const hit = store.get(`gsc:${kind}:${item.id}`);
@@ -160,20 +160,6 @@ export async function card(box, item, onFail, kind = 'picnic') {
     onFail(googleError() || e.message || String(e));
     return true;
   }
-}
-
-// One-line Google rating for a list row: name, stars and review count, nothing else.
-export async function ratingLine(box, item, kind = 'picnic') {
-  try {
-    const id = await placeId(item, kind);
-    if (!id) return;
-    await places();
-    const el = element('gmp-place-details-compact', id, ['gmp-place-rating']);
-    el.setAttribute('orientation', 'horizontal');
-    el.setAttribute('truncation-preferred', '');
-    el.addEventListener('gmp-error', () => box.replaceChildren()); // no big error box in the list
-    box.replaceChildren(el);
-  } catch { /* the list works without it */ }
 }
 
 // Link that opens the place in the Google Maps app or site.

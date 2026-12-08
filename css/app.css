@@ -168,9 +168,9 @@ textarea {
 .gbox .empty { padding: 8px 0; }
 .gsec { margin: 4px 0 18px; }
 .gerr { color: var(--faint); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
-.grate { min-height: 22px; margin-top: 4px; }
+.gscore { color: var(--dim); font-size: 14px; margin-top: 3px; }
+.gscore b { color: #e8a33d; font-weight: 600; margin-right: 2px; }
 .locnote { color: var(--dim); font-size: 14px; margin: 4px 0 0; }
-.grate gmp-place-details-compact { display: block; width: 100%; max-width: 360px; }
 
 /* ---------- Sign-in gate and roles ---------- */
 body.locked .top, body.locked .layout, body.locked .foot { display: none !important; }

@@ -19,7 +19,7 @@ It is a client-side gate: it keeps other people out of the app, but on GitHub Pa
 
 ## Google Maps
 
-Picnic and beach pages show Google's place card, and their lists a one-line Google rating per row, (rating, reviews, photos, hours) through the Places UI Kit, the form Google's EEA terms allow next to a non-Google map. `data/google.json` holds a browser Maps key; it is public by design and protected by its restrictions in Google Cloud: websites `https://vilamiu.github.io/*`, APIs Maps JavaScript API and Places API (New). Place IDs are looked up once per device with a free IDs-only search and cached.
+Picnic and beach pages show Google's live place card (photos, reviews), (rating, reviews, photos, hours) through the Places UI Kit, the form Google's EEA terms allow next to a non-Google map. `data/google.json` holds a browser Maps key; it is public by design and protected by its restrictions in Google Cloud: websites `https://vilamiu.github.io/*`, APIs Maps JavaScript API and Places API (New). Place IDs are looked up once per device with a free IDs-only search and cached. Lists show each place's Google score (stars and review count), fetched once and saved on the phone for 30 days (about 200 lookups per phone a month, under Google's 1,000 free); only opening a place loads live Google content.
 
 ## Data
 

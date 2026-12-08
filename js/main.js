@@ -192,7 +192,6 @@ function sortSelect(k, options, onChange) {
   sel.addEventListener('change', () => {
     F[k].sort = sel.value; saveF(k);
     if (sel.value === 'near') withLocation(onChange);
-    else if (sel.value === 'google') withScores(k, onChange);
     else onChange();
   });
   return sel;
@@ -207,7 +206,8 @@ function withLocation(onChange) {
 }
 const locNote = () => h('p', { class: 'locnote', id: 'locnote', role: 'status', hidden: true });
 
-// Fetches the Google scores the list still lacks (progress shown above the list), then re-renders.
+// Fetches the Google scores the list still lacks or that are over 30 days old (progress above the list),
+// then re-renders. Usually nothing to fetch, so no Google request at all.
 async function withScores(k, onChange) {
   const kind = k === 'beaches' ? 'beach' : k;
   const items = kind === 'beach' ? (await D.beaches())?.items || [] : ((await D.places())?.items || []).filter((p) => p.cats.includes(kind));
@@ -294,14 +294,13 @@ async function beachesView() {
   );
   render();
   if (F.beaches.sort === 'near' && !here) withLocation(render);
-  if (F.beaches.sort === 'google' && gOn) withScores('beaches', render);
+  if (gOn) withScores('beaches', render);
 }
 
 function beachRow(b) {
   const dog = yesNo(b.dog);
   const sub = [kmLabel(b), b.muni, SURFACE[b.surface] || b.surface, dog && dog !== 'No' ? 'Dogs allowed' : null];
-  const grate = gOn && gRows ? h('div', { class: 'grate' }) : null;
-  if (grate) { grate.tfItem = b; grate.tfKind = 'beach'; gRows.observe(grate); }
+  const grate = gScore(b, 'beach');
   return h('li', {}, h('a', { class: 'row', href: `#/beach/${encodeURIComponent(b.id)}` },
     h('span', { class: 'dot', html: icon.wave }),
     h('div', {}, h('div', { class: 't' }, b.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s))), grate),
@@ -339,25 +338,21 @@ async function placesView(cat) {
   );
   render();
   if (F[cat].sort === 'near' && !here) withLocation(render);
-  if (F[cat].sort === 'google' && gOn && cat === 'picnic') withScores(cat, render);
+  if (gOn && cat === 'picnic') withScores(cat, render);
 }
 
-// Google rating lines load only for rows that scroll into view (each one is a billed Places UI Kit query).
-const gRows = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    gRows.unobserve(e.target);
-    const item = e.target.tfItem;
-    if (item) G.ratingLine(e.target, item, e.target.tfKind);
-  }
-}, { rootMargin: '200px' }) : null;
+// Saved Google score for a list row (fetched at most once per place every 30 days; see google.js).
 let gOn = false;
 G.enabled().then((on) => { gOn = on; });
+const nf = new Intl.NumberFormat('en-GB');
+function gScore(item, kind) {
+  const v = gOn ? G.cachedScore(item, kind)?.v : null;
+  return v ? h('div', { class: 'gscore' }, h('b', {}, `★ ${v.r.toFixed(1)}`), ` ${nf.format(v.n)} reviews on Google`) : null;
+}
 
 function placeRow(p, cat) {
   const sub = [kmLabel(p), ...(cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type])];
-  const grate = cat === 'picnic' && gOn && gRows ? h('div', { class: 'grate' }) : null;
-  if (grate) { grate.tfItem = p; grate.tfKind = 'picnic'; gRows.observe(grate); }
+  const grate = cat === 'picnic' ? gScore(p, 'picnic') : null;
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
     h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
     h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x))), grate),
