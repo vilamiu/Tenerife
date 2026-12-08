@@ -5,6 +5,7 @@ import * as MV from './map.js';
 import { store, mine, setMine } from './store.js';
 import { ensureSignedIn, isAdmin, signOut } from './auth.js';
 import * as G from './google.js';
+import { placeLink, trailLink } from './tenerifeon.js';
 
 const view = document.getElementById('view');
 const put = (...nodes) => view.append(...nodes.filter(Boolean)); // Element.append would print null as "null"
@@ -353,7 +354,7 @@ async function trailView(id) {
   if (!onMap && t.start) MV.showPoint(t.start[0], t.start[1]);
   const links = h('div', { class: 'links' },
     t.start ? directions(t.start[0], t.start[1]) : null,
-    h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), 'Status on Tenerife ON'),
+    h('a', { class: 'btn', href: trailLink(t).url, target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), 'Find on Tenerife ON'),
     t.osm ? h('a', { class: 'btn', href: `https://www.openstreetmap.org/relation/${t.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap') : null);
   put(
     back('#/trails', 'All trails'),
@@ -404,6 +405,12 @@ async function beachView(id) {
   window.scrollTo({ top: 0 });
 }
 
+function tonButton(p, cat) {
+  const { url, direct } = placeLink(p, cat, cat === 'camp' ? campKind(p) : null);
+  const label = direct ? (cat === 'camp' ? 'Book & status on Tenerife ON' : 'Tenerife ON page') : 'Find on Tenerife ON';
+  return h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), label);
+}
+
 async function placeView(id) {
   const p = await D.placeById(id);
   const cat = p && p.cats.includes(lastPlaceCat) ? lastPlaceCat : p?.cats[0] || 'camp';
@@ -427,9 +434,7 @@ async function placeView(id) {
     h('div', { class: 'links' },
       directions(p.lat, p.lon),
       h('a', { class: 'btn', href: G.mapsLink(p), target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'Google Maps'),
-      p.src === 'cabildo'
-        ? h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), cat === 'camp' ? 'Permits & status on Tenerife ON' : 'Status on Tenerife ON')
-        : null,
+      p.src === 'cabildo' ? tonButton(p, cat) : null,
       /^https?:\/\//.test(site || '') ? h('a', { class: 'btn', href: site, target: '_blank', rel: 'noopener' }, 'Website') : null,
       p.osm ? h('a', { class: 'btn', href: `https://www.openstreetmap.org/${p.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap') : null),
     myRating('place', p.id),
