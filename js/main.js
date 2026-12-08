@@ -4,6 +4,7 @@ import * as D from './data.js';
 import * as MV from './map.js';
 import { store, mine, setMine } from './store.js';
 import { ensureSignedIn, isAdmin, signOut } from './auth.js';
+import * as G from './google.js';
 
 const view = document.getElementById('view');
 const put = (...nodes) => view.append(...nodes.filter(Boolean)); // Element.append would print null as "null"
@@ -400,14 +401,18 @@ async function placeView(id) {
   drawPlaces(list.some((x) => x.id === p.id) ? list : [...list, p], cat);
   MV.focus(p.id);
   const site = p.info?.Website || p.info?.Web || p.info?.web;
+  const gbox = h('div', { class: 'gbox' }, h('p', { class: 'empty' }, 'Loading Google Maps…'));
+  const gsec = cat === 'picnic' ? h('div', { class: 'section gsec', hidden: true }, h('h2', {}, 'On Google Maps'), gbox) : null;
   put(
     back(`#/${P.tab}`, `All ${P.title}`),
     h('div', { class: 'head' }, h('span', { class: `dot ${cat}`, html: icon[P.icon] }), h('h1', {}, p.name)),
     h('p', { class: 'sub' }, [cat === 'camp' ? CAMP[campKind(p)] : p.type, p.muni].filter(Boolean).join(' · ')),
     facts([['Cabildo type', p.src === 'cabildo' ? p.type : null], ['Natural area', p.area], ['Capacity', p.capacity],
       ...Object.entries(p.info || {}).filter(([k]) => !/^web/i.test(k))]),
+    gsec,
     h('div', { class: 'links' },
       directions(p.lat, p.lon),
+      h('a', { class: 'btn', href: G.mapsLink(p), target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'Google Maps'),
       p.src === 'cabildo'
         ? h('a', { class: 'btn', href: 'https://www.tenerifeon.es/', target: '_blank', rel: 'noopener' }, h('span', { html: icon.info }), cat === 'camp' ? 'Permits & status on Tenerife ON' : 'Status on Tenerife ON')
         : null,
@@ -416,6 +421,11 @@ async function placeView(id) {
     myRating('place', p.id),
   );
   window.scrollTo({ top: 0 });
+  if (gsec && await G.enabled()) {
+    gsec.hidden = false;
+    const ok = await G.card(gbox, p);
+    if (!ok) gbox.replaceChildren(h('p', { class: 'empty' }, 'Google Maps has no match for this place nearby.'));
+  }
 }
 
 // ---------- router ----------

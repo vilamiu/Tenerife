@@ -163,6 +163,10 @@ textarea {
 .leaflet-popup-content .ps { color: #5c6166; font-size: 13px; }
 .foot { color: var(--faint); font-size: 13px; padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
 @media (min-width: 900px) { .foot { width: 460px; } }
+/* ---------- Google place card (Places UI Kit) ---------- */
+.gbox gmp-place-details { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.gbox .empty { padding: 8px 0; }
+
 /* ---------- Sign-in gate and roles ---------- */
 body.locked .top, body.locked .layout, body.locked .foot { display: none !important; }
 .gate { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
