@@ -75,6 +75,54 @@ export async function placeId(item, kind = 'picnic') {
   return id;
 }
 
+// ---------- Google score, for sorting ----------
+// Rating and review count read through the Places API (a "Place Details Enterprise" request, 1,000 free a
+// month). The user's choice, knowing Google's EEA terms don't list sorting by rating as a permitted use.
+// Each phone keeps a score for 30 days and only fetches when "Google score" sorting is chosen, so two
+// people stay well under the free allowance (~200 places).
+const SCORE_DAYS = 30;
+export function cachedScore(item, kind) {
+  const hit = store.get(`gsc:${kind}:${item.id}`);
+  return hit && hit.exp > Date.now() ? hit : null;
+}
+
+async function score(item, kind) {
+  const hit = cachedScore(item, kind);
+  if (hit) return hit.v;
+  const id = await placeId(item, kind);
+  let v = null;
+  if (id) {
+    const { Place } = await places();
+    const pl = new Place({ id });
+    await pl.fetchFields({ fields: ['rating', 'userRatingCount'] });
+    if (pl.rating != null) v = { r: pl.rating, n: pl.userRatingCount || 0 };
+  }
+  store.set(`gsc:${kind}:${item.id}`, { v, exp: Date.now() + SCORE_DAYS * 864e5 });
+  return v;
+}
+
+// Fetches missing scores, 6 at a time; onProgress(done, total) after each one.
+export async function scores(items, kind, onProgress) {
+  const todo = items.filter((it) => !cachedScore(it, kind));
+  let done = 0;
+  const run = async () => {
+    while (todo.length) {
+      const it = todo.shift();
+      try { await score(it, kind); } catch (e) { console.warn('Google score', it.name, e.message || e); }
+      onProgress?.(++done, done + todo.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, run));
+  return done;
+}
+
+// Sort key: the rating pulled towards 4.3 for places with few reviews, so a 5.0 from 3 reviews
+// doesn't outrank a 4.7 from 2,000. Places Google doesn't know sort last.
+export function sortValue(item, kind) {
+  const v = cachedScore(item, kind)?.v;
+  return v ? (v.r * v.n + 4.3 * 15) / (v.n + 15) : -1;
+}
+
 function element(tag, id, parts) {
   const el = document.createElement(tag);
   const req = document.createElement('gmp-place-details-place-request');

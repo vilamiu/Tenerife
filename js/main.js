@@ -38,8 +38,8 @@ const saveF = (k) => store.set(`f:${k}`, F[k]);
 
 const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
 const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
-const BSORT = { name: 'Name', near: 'Nearest first', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
-const PSORT = { name: 'Name', near: 'Nearest first', muni: 'Municipality', mine: 'My score' };
+const BSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
+const PSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', mine: 'My score' };
 
 // ---------- where am I ----------
 // Straight-line distance from the phone's location. Asked only when "Nearest first" is chosen; kept 5 minutes.
@@ -98,6 +98,7 @@ function filterBeaches(items) {
     muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
     big: (a, b) => (b.area ?? -1) - (a.area ?? -1),
     near: here ? byNear : (a, b) => a.name.localeCompare(b.name, 'es'),
+    google: (a, b) => G.sortValue(b, 'beach') - G.sortValue(a, 'beach') || a.name.localeCompare(b.name, 'es'),
     mine: (a, b) => (mine('beach', b.id)?.score ?? -1) - (mine('beach', a.id)?.score ?? -1),
   }[f.sort] || ((a, b) => a.name.localeCompare(b.name, 'es'));
   return [...out].sort(by);
@@ -112,6 +113,7 @@ function filterPlaces(items, cat) {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
     muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
     near: here ? byNear : (a, b) => a.name.localeCompare(b.name, 'es'),
+    google: (a, b) => G.sortValue(b, cat) - G.sortValue(a, cat) || a.name.localeCompare(b.name, 'es'),
     mine: (a, b) => (mine('place', b.id)?.score ?? -1) - (mine('place', a.id)?.score ?? -1),
   }[f.sort] || ((a, b) => a.name.localeCompare(b.name, 'es'));
   return [...out].sort(by);
@@ -185,11 +187,13 @@ function chip(label, on, click) {
 
 function sortSelect(k, options, onChange) {
   const sel = h('select', { 'aria-label': 'Sort by' },
-    Object.entries(options).filter(([v]) => v !== 'mine' || isAdmin())
+    Object.entries(options).filter(([v]) => (v !== 'mine' || isAdmin()) && (v !== 'google' || (gOn && (k === 'beaches' || k === 'picnic'))))
       .map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
   sel.addEventListener('change', () => {
     F[k].sort = sel.value; saveF(k);
-    if (sel.value === 'near') withLocation(onChange); else onChange();
+    if (sel.value === 'near') withLocation(onChange);
+    else if (sel.value === 'google') withScores(k, onChange);
+    else onChange();
   });
   return sel;
 }
@@ -202,6 +206,19 @@ function withLocation(onChange) {
     .catch((e) => { if (note) note.textContent = e.message; onChange(); });
 }
 const locNote = () => h('p', { class: 'locnote', id: 'locnote', role: 'status', hidden: true });
+
+// Fetches the Google scores the list still lacks (progress shown above the list), then re-renders.
+async function withScores(k, onChange) {
+  const kind = k === 'beaches' ? 'beach' : k;
+  const items = kind === 'beach' ? (await D.beaches())?.items || [] : ((await D.places())?.items || []).filter((p) => p.cats.includes(kind));
+  const note = document.getElementById('locnote');
+  if (items.some((it) => !G.cachedScore(it, kind))) {
+    if (note) { note.hidden = false; note.textContent = 'Getting Google scores…'; }
+    await G.scores(items, kind, (d, n) => { if (note) note.textContent = `Getting Google scores… ${d} of ${n}`; });
+  }
+  if (note) note.hidden = true;
+  onChange();
+}
 
 function scoreBadge(kind, id) {
   const s = mine(kind, id)?.score;
@@ -277,6 +294,7 @@ async function beachesView() {
   );
   render();
   if (F.beaches.sort === 'near' && !here) withLocation(render);
+  if (F.beaches.sort === 'google' && gOn) withScores('beaches', render);
 }
 
 function beachRow(b) {
@@ -321,6 +339,7 @@ async function placesView(cat) {
   );
   render();
   if (F[cat].sort === 'near' && !here) withLocation(render);
+  if (F[cat].sort === 'google' && gOn && cat === 'picnic') withScores(cat, render);
 }
 
 // Google rating lines load only for rows that scroll into view (each one is a billed Places UI Kit query).
