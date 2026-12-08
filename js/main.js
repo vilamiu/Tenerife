@@ -38,8 +38,35 @@ const saveF = (k) => store.set(`f:${k}`, F[k]);
 
 const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
 const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
-const BSORT = { name: 'Name', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
-const PSORT = { name: 'Name', muni: 'Municipality', mine: 'My score' };
+const BSORT = { name: 'Name', near: 'Nearest first', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
+const PSORT = { name: 'Name', near: 'Nearest first', muni: 'Municipality', mine: 'My score' };
+
+// ---------- where am I ----------
+// Straight-line distance from the phone's location. Asked only when "Nearest first" is chosen; kept 5 minutes.
+let here = null;
+let locating = null;
+function locate() {
+  if (here && Date.now() - here.at < 5 * 60e3) return Promise.resolve(here);
+  if (!locating) {
+    locating = new Promise((resolve, reject) => {
+      if (!navigator.geolocation) { reject(new Error('This browser cannot share its location.')); return; }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => { here = { lat: pos.coords.latitude, lon: pos.coords.longitude, at: Date.now() }; MV.showMe(here.lat, here.lon); resolve(here); },
+        (err) => reject(new Error(err.code === 1 ? 'Location permission was refused. Allow it for this site in the browser settings to sort by distance.' : 'Could not get your location right now.')),
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60e3 });
+    }).finally(() => { locating = null; });
+  }
+  return locating;
+}
+function kmFrom(p) {
+  if (!here) return null;
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (p.lat - here.lat) * rad, dLon = (p.lon - here.lon) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(here.lat * rad) * Math.cos(p.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+const kmLabel = (p) => { const d = kmFrom(p); return d == null ? null : d < 10 ? `${d.toFixed(1)} km away` : `${Math.round(d)} km away`; };
+const byNear = (a, b) => (kmFrom(a) ?? 1e9) - (kmFrom(b) ?? 1e9);
 
 // ---------- filtering ----------
 
@@ -70,8 +97,9 @@ function filterBeaches(items) {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
     muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
     big: (a, b) => (b.area ?? -1) - (a.area ?? -1),
+    near: here ? byNear : (a, b) => a.name.localeCompare(b.name, 'es'),
     mine: (a, b) => (mine('beach', b.id)?.score ?? -1) - (mine('beach', a.id)?.score ?? -1),
-  }[f.sort];
+  }[f.sort] || ((a, b) => a.name.localeCompare(b.name, 'es'));
   return [...out].sort(by);
 }
 
@@ -83,6 +111,7 @@ function filterPlaces(items, cat) {
   const by = {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
     muni: (a, b) => (a.muni || '~').localeCompare(b.muni || '~', 'es') || a.name.localeCompare(b.name, 'es'),
+    near: here ? byNear : (a, b) => a.name.localeCompare(b.name, 'es'),
     mine: (a, b) => (mine('place', b.id)?.score ?? -1) - (mine('place', a.id)?.score ?? -1),
   }[f.sort] || ((a, b) => a.name.localeCompare(b.name, 'es'));
   return [...out].sort(by);
@@ -158,9 +187,21 @@ function sortSelect(k, options, onChange) {
   const sel = h('select', { 'aria-label': 'Sort by' },
     Object.entries(options).filter(([v]) => v !== 'mine' || isAdmin())
       .map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
-  sel.addEventListener('change', () => { F[k].sort = sel.value; saveF(k); onChange(); });
+  sel.addEventListener('change', () => {
+    F[k].sort = sel.value; saveF(k);
+    if (sel.value === 'near') withLocation(onChange); else onChange();
+  });
   return sel;
 }
+
+// Gets the location (showing progress and errors above the list), then re-renders.
+function withLocation(onChange) {
+  const note = document.getElementById('locnote');
+  if (note) { note.hidden = false; note.textContent = 'Finding your location…'; }
+  locate().then(() => { if (note) note.hidden = true; onChange(); })
+    .catch((e) => { if (note) note.textContent = e.message; onChange(); });
+}
+const locNote = () => h('p', { class: 'locnote', id: 'locnote', role: 'status', hidden: true });
 
 function scoreBadge(kind, id) {
   const s = mine(kind, id)?.score;
@@ -227,18 +268,20 @@ async function beachesView() {
     MV.unfocus();
     drawBeaches(items);
   };
-  put(
+  view.append(
     searchBox('beaches', 'Search beaches or towns', render),
     chips,
     h('div', { class: 'sortrow' }, count, sortSelect('beaches', BSORT, render)),
+    locNote(),
     list,
   );
   render();
+  if (F.beaches.sort === 'near' && !here) withLocation(render);
 }
 
 function beachRow(b) {
   const dog = yesNo(b.dog);
-  const sub = [b.muni, SURFACE[b.surface] || b.surface, dog && dog !== 'No' ? 'Dogs allowed' : null];
+  const sub = [kmLabel(b), b.muni, SURFACE[b.surface] || b.surface, dog && dog !== 'No' ? 'Dogs allowed' : null];
   const grate = gOn && gRows ? h('div', { class: 'grate' }) : null;
   if (grate) { grate.tfItem = b; grate.tfKind = 'beach'; gRows.observe(grate); }
   return h('li', {}, h('a', { class: 'row', href: `#/beach/${encodeURIComponent(b.id)}` },
@@ -273,9 +316,11 @@ async function placesView(cat) {
     searchBox(cat, P.search, render),
     cat === 'camp' ? chips : null,
     h('div', { class: 'sortrow' }, count, sortSelect(cat, PSORT, render)),
+    locNote(),
     list,
   );
   render();
+  if (F[cat].sort === 'near' && !here) withLocation(render);
 }
 
 // Google rating lines load only for rows that scroll into view (each one is a billed Places UI Kit query).
@@ -291,7 +336,7 @@ let gOn = false;
 G.enabled().then((on) => { gOn = on; });
 
 function placeRow(p, cat) {
-  const sub = cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type];
+  const sub = [kmLabel(p), ...(cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type])];
   const grate = cat === 'picnic' && gOn && gRows ? h('div', { class: 'grate' }) : null;
   if (grate) { grate.tfItem = p; grate.tfKind = 'picnic'; gRows.observe(grate); }
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },

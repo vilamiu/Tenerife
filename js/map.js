@@ -110,6 +110,15 @@ export function showPoint(lat, lon, zoom = 14) {
   map.setView([lat, lon], zoom);
 }
 
+// "You are here" dot, drawn once location is known; it stays across views.
+let me = null;
+export function showMe(lat, lon) {
+  if (!map) return;
+  if (!me) {
+    me = L.circleMarker([lat, lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, interactive: false }).addTo(map);
+  } else me.setLatLng([lat, lon]);
+}
+
 export function refresh() {
   map.invalidateSize();
 }
