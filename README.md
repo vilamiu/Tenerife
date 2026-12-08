@@ -19,7 +19,7 @@ It is a client-side gate: it keeps other people out of the app, but on GitHub Pa
 
 ## Google Maps
 
-Picnic pages show Google's place card (rating, reviews, photos, hours) through the Places UI Kit, the form Google's EEA terms allow next to a non-Google map. `data/google.json` holds a browser Maps key; it is public by design and protected by its restrictions in Google Cloud: websites `https://vilamiu.github.io/*`, APIs Maps JavaScript API and Places API (New). Place IDs are looked up once per device with a free IDs-only search and cached.
+Picnic and beach pages show Google's place card, and their lists a one-line Google rating per row, (rating, reviews, photos, hours) through the Places UI Kit, the form Google's EEA terms allow next to a non-Google map. `data/google.json` holds a browser Maps key; it is public by design and protected by its restrictions in Google Cloud: websites `https://vilamiu.github.io/*`, APIs Maps JavaScript API and Places API (New). Place IDs are looked up once per device with a free IDs-only search and cached.
 
 ## Data
 
@@ -27,6 +27,8 @@ Picnic pages show Google's place card (rating, reviews, photos, hours) through t
 
 1. `tools/fetch_data.py` downloads OpenStreetMap hiking routes, beaches and municipalities (Overpass API) and the Cabildo's *Itinerarios de la isla de Tenerife* CSV and GeoJSON from datos.tenerife.es.
 2. `tools/build_data.py` builds `data/trails.json`, `data/trails.geojson`, `data/beaches.json` and `data/meta.json`, and keeps a copy of the Cabildo CSV in `data/raw/`.
+
+Municipalities come from `data/municipalities.geojson`: OpenStreetMap's boundaries whenever a run downloads them, otherwise the last saved ones (first built from IGN's boundaries with `tools/make_municipalities.mjs`), so a slow OpenStreetMap server can't leave beaches or campsites without a town.
 
 The Cabildo GeoJSON has its values shifted against the field names after the third column, so attributes come from the CSV and only the lines from the GeoJSON. If the Cabildo files can't be downloaded, the last Cabildo-based trail files are kept; with none yet, trails come from OpenStreetMap routes. `data/meta.json` records what each run downloaded and how the Cabildo columns were read.
 

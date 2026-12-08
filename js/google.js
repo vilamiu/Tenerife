@@ -50,16 +50,22 @@ function places() {
   return libP;
 }
 
+// What to ask Google for each kind of place, most specific first.
+const QUERIES = {
+  picnic: (n) => [`Área recreativa ${n}`, n],
+  beach: (n) => (/^(playa|charco|cala|caleta|piscina)/i.test(n) ? [n] : [`Playa ${n}`, n]),
+};
+
 // Google place ID for one of our places, or null. Cached for 90 days (misses for 7).
-export async function placeId(item) {
-  const k = `gpid:${item.id}`;
+export async function placeId(item, kind = 'picnic') {
+  const k = `gpid:${kind}:${item.id}`;
   const hit = store.get(k);
   if (hit && hit.exp > Date.now()) return hit.id;
   const { Place } = await places();
   const d = 0.012; // ~1.3 km
   const bounds = { south: item.lat - d, west: item.lon - d, north: item.lat + d, east: item.lon + d };
   let id = null;
-  for (const textQuery of [`Área recreativa ${item.name}`, item.name]) {
+  for (const textQuery of (QUERIES[kind] || QUERIES.picnic)(item.name)) {
     const { places: found } = await Place.searchByText({
       textQuery, fields: ['id'], locationRestriction: bounds, maxResultCount: 1, language: 'es', region: 'es',
     });
@@ -93,9 +99,9 @@ function watch(el, box, onFail) {
 }
 
 // Full Google card (rating first, then photos, hours, reviews) for a detail page.
-export async function card(box, item, onFail) {
+export async function card(box, item, onFail, kind = 'picnic') {
   try {
-    const id = await placeId(item);
+    const id = await placeId(item, kind);
     if (!id) return false;
     await places();
     const el = element('gmp-place-details', id, 'all');
@@ -109,9 +115,9 @@ export async function card(box, item, onFail) {
 }
 
 // One-line Google rating for a list row: name, stars and review count, nothing else.
-export async function ratingLine(box, item) {
+export async function ratingLine(box, item, kind = 'picnic') {
   try {
-    const id = await placeId(item);
+    const id = await placeId(item, kind);
     if (!id) return;
     await places();
     const el = element('gmp-place-details-compact', id, ['gmp-place-rating']);

@@ -239,9 +239,11 @@ async function beachesView() {
 function beachRow(b) {
   const dog = yesNo(b.dog);
   const sub = [b.muni, SURFACE[b.surface] || b.surface, dog && dog !== 'No' ? 'Dogs allowed' : null];
+  const grate = gOn && gRows ? h('div', { class: 'grate' }) : null;
+  if (grate) { grate.tfItem = b; grate.tfKind = 'beach'; gRows.observe(grate); }
   return h('li', {}, h('a', { class: 'row', href: `#/beach/${encodeURIComponent(b.id)}` },
     h('span', { class: 'dot', html: icon.wave }),
-    h('div', {}, h('div', { class: 't' }, b.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s)))),
+    h('div', {}, h('div', { class: 't' }, b.name), h('div', { class: 's' }, sub.filter(Boolean).map((s) => h('span', {}, s))), grate),
     scoreBadge('beach', b.id)));
 }
 
@@ -282,7 +284,7 @@ const gRows = 'IntersectionObserver' in window ? new IntersectionObserver((entri
     if (!e.isIntersecting) continue;
     gRows.unobserve(e.target);
     const item = e.target.tfItem;
-    if (item) G.ratingLine(e.target, item);
+    if (item) G.ratingLine(e.target, item, e.target.tfKind);
   }
 }, { rootMargin: '200px' }) : null;
 let gOn = false;
@@ -291,7 +293,7 @@ G.enabled().then((on) => { gOn = on; });
 function placeRow(p, cat) {
   const sub = cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type];
   const grate = cat === 'picnic' && gOn && gRows ? h('div', { class: 'grate' }) : null;
-  if (grate) { grate.tfItem = p; gRows.observe(grate); }
+  if (grate) { grate.tfItem = p; grate.tfKind = 'picnic'; gRows.observe(grate); }
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
     h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
     h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x))), grate),
@@ -390,19 +392,29 @@ async function beachView(id) {
   drawBeaches(list.some((x) => x.id === b.id) ? list : [...list, b]);
   MV.focus(b.id);
   const w = wiki(b.wikipedia);
+  const gbox = h('div', { class: 'gbox' }, h('p', { class: 'empty' }, 'Loading Google Maps…'));
+  const gsec = h('div', { class: 'gsec', hidden: true }, gbox);
   put(
     back('#/beaches', 'All beaches'),
     h('div', { class: 'head' }, h('span', { class: 'dot', html: icon.wave }), h('h1', {}, b.name)),
     h('p', { class: 'sub' }, [b.muni, b.name_en && b.name_en !== b.name ? b.name_en : null].filter(Boolean).join(' · ')),
+    gsec,
     facts([['Surface', SURFACE[b.surface] || b.surface], ['Dogs', yesNo(b.dog)], ['Lifeguards', yesNo(b.lifeguard)],
       ['Wheelchair access', yesNo(b.wheelchair)], ['Nudism', yesNo(b.nudism)], ['Size', size(b.area)], ['Also called', b.alt_name]]),
     h('div', { class: 'links' },
       directions(b.lat, b.lon),
+      h('a', { class: 'btn', href: G.mapsLink(b), target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'Google Maps'),
       h('a', { class: 'btn', href: `https://www.openstreetmap.org/${b.osm}`, target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'OpenStreetMap'),
       w ? h('a', { class: 'btn', href: w, target: '_blank', rel: 'noopener' }, 'Wikipedia') : null),
     myRating('beach', b.id),
   );
   window.scrollTo({ top: 0 });
+  if (await G.enabled()) {
+    gsec.hidden = false;
+    const ok = await G.card(gbox, b, (why) => gbox.replaceChildren(
+      h('p', { class: 'empty' }, "Google's card didn't load."), h('p', { class: 'gerr' }, why)), 'beach');
+    if (!ok) gbox.replaceChildren(h('p', { class: 'empty' }, 'Google Maps has no match for this beach nearby.'));
+  }
 }
 
 function tonButton(p, cat) {

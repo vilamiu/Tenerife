@@ -169,7 +169,13 @@ def osm_polygon(el):
 
 
 def load_municipalities():
+    """Municipal boundaries: OpenStreetMap's when this run downloaded them (then saved over
+    data/municipalities.geojson), otherwise the saved file, so places never lose their municipality."""
     js = load_json('osm_municipalities.json')
+    saved = OUT / 'municipalities.geojson'
+    if not (js or {}).get('elements') and saved.exists():
+        fc = json.loads(saved.read_text())
+        return [(f['properties']['name'], shape(f['geometry'])) for f in fc['features']]
     out = []
     for el in (js or {}).get('elements', []):
         name = (el.get('tags') or {}).get('name')
@@ -179,6 +185,11 @@ def load_municipalities():
         c = poly.representative_point()
         if BBOX[0] <= c.x <= BBOX[2] and BBOX[1] <= c.y <= BBOX[3]:
             out.append((name, poly))
+    if len(out) >= 25:  # a complete download: keep it for the runs where OSM is slow
+        saved.write_text(json.dumps({'type': 'FeatureCollection', 'features': [
+            {'type': 'Feature', 'properties': {'name': n},
+             'geometry': {'type': mapping(p.simplify(0.0003))['type'], 'coordinates': rnd(mapping(p.simplify(0.0003))['coordinates'])}}
+            for n, p in out]}, ensure_ascii=False, separators=(',', ':')) + '\n')
     return out
 
 
@@ -550,6 +561,10 @@ def places(munis, report):
     """Cabildo recreation areas and camping zones, plus OpenStreetMap campsites the Cabildo list lacks."""
     items, seen = [], set()
     p = RAW / 'equipamientos.csv'
+    if not p.exists():
+        p = OUT / 'raw' / 'equipamientos.csv'  # last good download, kept in the repo
+    if not p.exists():
+        return None
     if p.exists():
         headers, rows, enc = read_csv(p)
         normed = {h: key(h) for h in headers}
@@ -693,6 +708,22 @@ def main():
     if bs:
         write('beaches.json', {'updated': now(), 'source': 'osm', 'items': bs})
         meta['beaches'] = {'updated': now(), 'source': 'osm', 'count': len(bs), **brep}
+    elif munis and (OUT / 'beaches.json').exists():
+        # No new beach download: fill in municipalities the current file lacks (and their ids, which include it).
+        cur = json.loads((OUT / 'beaches.json').read_text())
+        fixed = 0
+        for b in cur['items']:
+            if not b.get('muni'):
+                b['muni'] = muni_of_point(Point(b['lon'], b['lat']), munis)
+                fixed += 1
+        if fixed:
+            seen = set()
+            for b in sorted(cur['items'], key=lambda x: (x['muni'] or '', x['name'], x['lon'])):
+                b['id'] = unique(slug(f"{b['name']} {b['muni'] or ''}"), seen)
+            cur['items'].sort(key=lambda x: x['id'])
+            write('beaches.json', cur)
+            meta.setdefault('beaches', {})['municipalities_filled'] = fixed
+        print(f'No beach download this run; filled {fixed} missing municipalities')
     else:
         print('No beach data this run; keeping the current file')
 
