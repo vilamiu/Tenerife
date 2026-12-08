@@ -117,6 +117,7 @@ export async function ratingLine(box, item) {
     const el = element('gmp-place-details-compact', id, ['gmp-place-rating']);
     el.setAttribute('orientation', 'horizontal');
     el.setAttribute('truncation-preferred', '');
+    el.addEventListener('gmp-error', () => box.replaceChildren()); // no big error box in the list
     box.replaceChildren(el);
   } catch { /* the list works without it */ }
 }
