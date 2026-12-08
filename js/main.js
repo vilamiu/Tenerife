@@ -275,11 +275,25 @@ async function placesView(cat) {
   render();
 }
 
+// Google rating lines load only for rows that scroll into view (each one is a billed Places UI Kit query).
+const gRows = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    gRows.unobserve(e.target);
+    const item = e.target.tfItem;
+    if (item) G.ratingLine(e.target, item);
+  }
+}, { rootMargin: '200px' }) : null;
+let gOn = false;
+G.enabled().then((on) => { gOn = on; });
+
 function placeRow(p, cat) {
   const sub = cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type];
+  const grate = cat === 'picnic' && gOn && gRows ? h('div', { class: 'grate' }) : null;
+  if (grate) { grate.tfItem = p; gRows.observe(grate); }
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
     h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
-    h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x)))),
+    h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x))), grate),
     scoreBadge('place', p.id)));
 }
 
@@ -402,14 +416,14 @@ async function placeView(id) {
   MV.focus(p.id);
   const site = p.info?.Website || p.info?.Web || p.info?.web;
   const gbox = h('div', { class: 'gbox' }, h('p', { class: 'empty' }, 'Loading Google Maps…'));
-  const gsec = cat === 'picnic' ? h('div', { class: 'section gsec', hidden: true }, h('h2', {}, 'On Google Maps'), gbox) : null;
+  const gsec = cat === 'picnic' ? h('div', { class: 'gsec', hidden: true }, gbox) : null;
   put(
     back(`#/${P.tab}`, `All ${P.title}`),
     h('div', { class: 'head' }, h('span', { class: `dot ${cat}`, html: icon[P.icon] }), h('h1', {}, p.name)),
     h('p', { class: 'sub' }, [cat === 'camp' ? CAMP[campKind(p)] : p.type, p.muni].filter(Boolean).join(' · ')),
+    gsec,
     facts([['Cabildo type', p.src === 'cabildo' ? p.type : null], ['Natural area', p.area], ['Capacity', p.capacity],
       ...Object.entries(p.info || {}).filter(([k]) => !/^web/i.test(k))]),
-    gsec,
     h('div', { class: 'links' },
       directions(p.lat, p.lon),
       h('a', { class: 'btn', href: G.mapsLink(p), target: '_blank', rel: 'noopener' }, h('span', { html: icon.map }), 'Google Maps'),
@@ -423,7 +437,8 @@ async function placeView(id) {
   window.scrollTo({ top: 0 });
   if (gsec && await G.enabled()) {
     gsec.hidden = false;
-    const ok = await G.card(gbox, p);
+    const ok = await G.card(gbox, p, (why) => gbox.replaceChildren(
+      h('p', { class: 'empty' }, "Google's card didn't load."), h('p', { class: 'gerr' }, why)));
     if (!ok) gbox.replaceChildren(h('p', { class: 'empty' }, 'Google Maps has no match for this place nearby.'));
   }
 }
@@ -457,6 +472,7 @@ async function footer() {
 document.getElementById('signOut')?.addEventListener('click', (e) => { e.preventDefault(); signOut(); });
 (async () => {
   await ensureSignedIn();
+  gOn = await G.enabled();
   if (!isAdmin()) for (const k of Object.keys(F)) if (F[k].sort === 'mine') F[k].sort = 'name';
   MV.init();
   window.addEventListener('hashchange', route);

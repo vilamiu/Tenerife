@@ -166,6 +166,10 @@ textarea {
 /* ---------- Google place card (Places UI Kit) ---------- */
 .gbox gmp-place-details { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .gbox .empty { padding: 8px 0; }
+.gsec { margin: 4px 0 18px; }
+.gerr { color: var(--faint); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.grate { min-height: 22px; margin-top: 4px; }
+.grate gmp-place-details-compact { display: block; width: 100%; max-width: 360px; }
 
 /* ---------- Sign-in gate and roles ---------- */
 body.locked .top, body.locked .layout, body.locked .foot { display: none !important; }
