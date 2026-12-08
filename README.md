@@ -17,6 +17,10 @@ Only two Google accounts can open the app, the same two as in Cinema. `data/acce
 
 It is a client-side gate: it keeps other people out of the app, but on GitHub Pages the code and the data files (all public open data) can still be downloaded directly. Ratings never leave the device.
 
+## Google Maps
+
+Picnic pages show Google's place card (rating, reviews, photos, hours) through the Places UI Kit, the form Google's EEA terms allow next to a non-Google map. `data/google.json` holds a browser Maps key; it is public by design and protected by its restrictions in Google Cloud: websites `https://vilamiu.github.io/*`, APIs Maps JavaScript API and Places API (New). Place IDs are looked up once per device with a free IDs-only search and cached.
+
 ## Data
 
 `.github/workflows/data.yml` runs every Monday, whenever the data tools change, and on demand (Actions → Update data → Run workflow):
