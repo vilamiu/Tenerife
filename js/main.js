@@ -13,7 +13,9 @@ let shown = '';            // signature of what the map currently draws, so view
 let fittedFor = '';       // which tab the map was last fitted to; switching tabs refits, filtering doesn't
 
 const F = {
-  trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
+  trails: ((t) => ({ q: '', all: false, sort: 'code', ...t,
+    // length ranges ticked (several allowed; none = any length). Older saves kept one range as a string.
+    len: Array.isArray(t.len) ? t.len : t.len && t.len !== 'any' ? [t.len] : [] }))(store.get('f:trails', {})),
   beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
   // Google score is the default sort; switched on once over any older saved choice (gdef marks that).
   camp: ((c) => ({ q: '', kind: 'tents', ...c, sort: c.gdef ? c.sort || 'google' : 'google', gdef: true }))(store.get('f:camp', {})),
@@ -40,7 +42,8 @@ function campKind(p) {
 }
 const saveF = (k) => store.set(`f:${k}`, F[k]);
 
-const LEN = { any: 'Any', short: '< 5 km', mid: '5–12 km', long: '> 12 km' };
+const LEN = { short: '< 5 km', mid: '5–12 km', long: '> 12 km' };
+const lenOf = (km) => (km < 5 ? 'short' : km <= 12 ? 'mid' : 'long');
 const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
 const BSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
 const PSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', mine: 'My score' };
@@ -77,7 +80,7 @@ const byNear = (a, b) => (kmFrom(a) ?? 1e9) - (kmFrom(b) ?? 1e9);
 function filterTrails(items) {
   const f = F.trails, q = fold(f.q);
   let out = items.filter((t) => t.kind === 'walk'
-    && (f.len === 'any' || (t.km != null && (f.len === 'short' ? t.km < 5 : f.len === 'mid' ? t.km >= 5 && t.km <= 12 : t.km > 12)))
+    && (!f.len.length || (t.km != null && f.len.includes(lenOf(t.km))))
     && (!q || fold([t.code, t.name, ...(t.munis || []), ...(t.areas || [])].join(' ')).includes(q)));
   const by = {
     code: () => 0,
@@ -277,7 +280,10 @@ async function trailsView() {
     const items = inMap('trails', all, trailIn);
     count.textContent = countText('trails', items, all, 'trail', 'trails');
     chips.replaceChildren(
-      ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
+      ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len.includes(v), () => {
+        F.trails.len = F.trails.len.includes(v) ? F.trails.len.filter((x) => x !== v) : [...F.trails.len, v];
+        saveF('trails'); render();
+      })),
     );
     list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, all.length ? 'No trails in this part of the map. Zoom out or move the map.' : 'No trails match. Try a different search or length.')]));
     drawTrails(all).then(() => MV.showEnds(items, (id) => popup(data.items.find((t) => t.id === id), 'trail'), MV.zoom() < FLAGS_ZOOM, true));
