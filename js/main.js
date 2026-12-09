@@ -119,6 +119,33 @@ function filterPlaces(items, cat) {
   return [...out].sort(by);
 }
 
+// ---------- "In map view" filter ----------
+// With it on, a list shows only what is inside the map's current view and follows every pan and zoom.
+// The map itself keeps drawing everything else the filters allow, so there is always something to pan to.
+let onMapMove = null; // set by the list on screen; cleared on every route change
+let currentList = null; // which list is on screen, so its map view can be restored after a detail page
+const listViews = {};
+function enterList(k, render) {
+  currentList = k;
+  onMapMove = () => { if (F[k].inMap) render(); };
+  if (listViews[k]) MV.setView(listViews[k]); // back from a place: the map returns to where the list was
+}
+const pointIn = (p, b) => p.lat >= b.s && p.lat <= b.n && p.lon >= b.w && p.lon <= b.e;
+const trailIn = (t, b) => (t.bbox
+  ? !(t.bbox[0] > b.n || t.bbox[2] < b.s || t.bbox[1] > b.e || t.bbox[3] < b.w)
+  : Boolean(t.start) && pointIn({ lat: t.start[0], lon: t.start[1] }, b));
+function inMap(k, all, test) {
+  const b = F[k].inMap ? MV.bounds() : null;
+  return b ? all.filter((x) => test(x, b)) : all;
+}
+function mapChip(k, render) {
+  return chip('In map view', F[k].inMap, () => { F[k].inMap = !F[k].inMap; saveF(k); render(); });
+}
+function countText(k, items, all, one, many) {
+  const word = all.length === 1 ? one : many;
+  return F[k].inMap ? `${items.length} of ${all.length} ${word} in map view` : `${all.length} ${word}`;
+}
+
 // ---------- map sync ----------
 
 async function drawTrails(list, extraId) {
@@ -236,16 +263,19 @@ async function trailsView() {
   const count = h('span');
   const chips = h('div', { class: 'chips' });
   const render = () => {
-    const items = filterTrails(data.items);
-    count.textContent = `${items.length} ${items.length === 1 ? 'trail' : 'trails'}`;
+    const all = filterTrails(data.items);
+    const items = inMap('trails', all, trailIn);
+    count.textContent = countText('trails', items, all, 'trail', 'trails');
     chips.replaceChildren(
+      mapChip('trails', render),
       ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
       chip('Bike, horse & 4x4 tracks too', F.trails.all, () => { F.trails.all = !F.trails.all; saveF('trails'); render(); }),
     );
-    list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, 'No trails match. Try a different search or length.')]));
+    list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, F.trails.inMap && all.length ? 'No trails in this part of the map. Zoom out or move the map.' : 'No trails match. Try a different search or length.')]));
     MV.unfocus();
-    drawTrails(items);
+    drawTrails(all);
   };
+
   put(
     searchBox('trails', 'Search trails, codes, places', render),
     chips,
@@ -253,6 +283,7 @@ async function trailsView() {
     list,
   );
   render();
+  enterList('trails', render);
 }
 
 function trailRow(t) {
@@ -274,17 +305,20 @@ async function beachesView() {
   const chips = h('div', { class: 'chips' });
   const toggle = (k) => () => { F.beaches[k] = !F.beaches[k]; saveF('beaches'); render(); };
   const render = () => {
-    const items = filterBeaches(data.items);
-    count.textContent = `${items.length} ${items.length === 1 ? 'beach' : 'beaches'}`;
+    const all = filterBeaches(data.items);
+    const items = inMap('beaches', all, pointIn);
+    count.textContent = countText('beaches', items, all, 'beach', 'beaches');
     chips.replaceChildren(
+      mapChip('beaches', render),
       chip('Sand', F.beaches.sand, toggle('sand')),
       chip('Dogs allowed', F.beaches.dogs, toggle('dogs')),
       chip('Lifeguards', F.beaches.guard, toggle('guard')),
     );
-    list.replaceChildren(...(items.length ? items.map(beachRow) : [h('li', { class: 'empty' }, 'No beaches match. Try fewer filters.')]));
+    list.replaceChildren(...(items.length ? items.map(beachRow) : [h('li', { class: 'empty' }, F.beaches.inMap && all.length ? 'No beaches in this part of the map. Zoom out or move the map.' : 'No beaches match. Try fewer filters.')]));
     MV.unfocus();
-    drawBeaches(items);
+    drawBeaches(all);
   };
+
   view.append(
     searchBox('beaches', 'Search beaches or towns', render),
     chips,
@@ -293,6 +327,7 @@ async function beachesView() {
     list,
   );
   render();
+  enterList('beaches', render);
   if (F.beaches.sort === 'near' && !here) withLocation(render);
   if (gOn) withScores('beaches', render);
 }
@@ -318,25 +353,30 @@ async function placesView(cat) {
   const count = h('span');
   const chips = h('div', { class: 'chips' });
   const render = () => {
-    const items = filterPlaces(data.items, cat);
-    count.textContent = `${items.length} ${items.length === 1 ? P.one : P.title}`;
+    const all = filterPlaces(data.items, cat);
+    const items = inMap(cat, all, pointIn);
+    count.textContent = countText(cat, items, all, P.one, P.title);
+    const kinds = [];
     if (cat === 'camp') {
       const present = new Set(data.items.filter((p) => p.cats.includes('camp')).map(campKind));
-      chips.replaceChildren(...[['all', 'All'], ...Object.entries(CAMP).filter(([k]) => present.has(k))]
+      kinds.push(...[['all', 'All'], ...Object.entries(CAMP).filter(([k]) => present.has(k))]
         .map(([k, label]) => chip(label, F.camp.kind === k, () => { F.camp.kind = k; saveF('camp'); render(); })));
     }
-    list.replaceChildren(...(items.length ? items.map((p) => placeRow(p, cat)) : [h('li', { class: 'empty' }, `No ${P.title} match.`)]));
+    chips.replaceChildren(mapChip(cat, render), ...kinds);
+    list.replaceChildren(...(items.length ? items.map((p) => placeRow(p, cat)) : [h('li', { class: 'empty' }, F[cat].inMap && all.length ? `No ${P.title} in this part of the map. Zoom out or move the map.` : `No ${P.title} match.`)]));
     MV.unfocus();
-    drawPlaces(items, cat);
+    drawPlaces(all, cat);
   };
+
   put(
     searchBox(cat, P.search, render),
-    cat === 'camp' ? chips : null,
+    chips,
     h('div', { class: 'sortrow' }, count, sortSelect(cat, PSORT, render)),
     locNote(),
     list,
   );
   render();
+  enterList(cat, render);
   if (F[cat].sort === 'near' && !here) withLocation(render);
   if (gOn && cat === 'picnic') withScores(cat, render);
 }
@@ -522,6 +562,8 @@ async function placeView(id) {
 // ---------- router ----------
 
 async function route() {
+  onMapMove = null;
+  currentList = null;
   const [, kind, raw] = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash) || [];
   const id = raw ? decodeURIComponent(raw) : null;
   try {
@@ -551,6 +593,8 @@ document.getElementById('signOut')?.addEventListener('click', (e) => { e.prevent
   gOn = await G.enabled();
   if (!isAdmin()) for (const k of Object.keys(F)) if (F[k].sort === 'mine') F[k].sort = 'name';
   MV.init();
+  MV.onMove(() => { if (currentList) listViews[currentList] = MV.getView(); });
+  MV.onMove(debounce(() => onMapMove?.(), 150));
   window.addEventListener('hashchange', route);
   route();
   footer();

@@ -119,6 +119,26 @@ export function showMe(lat, lon) {
   } else me.setLatLng([lat, lon]);
 }
 
+// Current view as { s, w, n, e }, or null before the map has a size.
+export function bounds() {
+  if (!map || !map.getSize().x) return null;
+  const b = map.getBounds();
+  return { s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() };
+}
+
+export function getView() {
+  const c = map.getCenter();
+  return { lat: c.lat, lon: c.lng, z: map.getZoom() };
+}
+
+export function setView(v) {
+  map.setView([v.lat, v.lon], v.z, { animate: false });
+}
+
+export function onMove(fn) {
+  map.on('moveend', fn);
+}
+
 export function refresh() {
   map.invalidateSize();
 }
