@@ -220,7 +220,7 @@ function chip(label, on, click) {
 
 function sortSelect(k, options, onChange) {
   const sel = h('select', { 'aria-label': 'Sort by' },
-    Object.entries(options).filter(([v]) => (v !== 'mine' || isAdmin()) && (v !== 'google' || (gOn && (k === 'beaches' || k === 'picnic'))))
+    Object.entries(options).filter(([v]) => (v !== 'mine' || isAdmin()) && (v !== 'google' || (gOn && (k === 'beaches' || k === 'picnic' || k === 'camp'))))
       .map(([v, label]) => h('option', { value: v, selected: F[k].sort === v }, label)));
   sel.addEventListener('change', () => {
     F[k].sort = sel.value; saveF(k);
@@ -243,7 +243,8 @@ const locNote = () => h('p', { class: 'locnote', id: 'locnote', role: 'status', 
 // then re-renders. Usually nothing to fetch, so no Google request at all.
 async function withScores(k, onChange) {
   const kind = k === 'beaches' ? 'beach' : k;
-  const items = kind === 'beach' ? (await D.beaches())?.items || [] : ((await D.places())?.items || []).filter((p) => p.cats.includes(kind));
+  let items = kind === 'beach' ? (await D.beaches())?.items || [] : ((await D.places())?.items || []).filter((p) => p.cats.includes(kind));
+  if (kind === 'camp') items = items.filter((p) => CAMP_TABS.includes(campKind(p))); // only what the tabs can show
   const note = document.getElementById('locnote');
   if (items.some((it) => !G.cachedScore(it, kind))) {
     if (note) { note.hidden = false; note.textContent = 'Getting Google scores…'; }
@@ -385,7 +386,7 @@ async function placesView(cat) {
   render();
   enterList(cat, render);
   if (F[cat].sort === 'near' && !here) withLocation(render);
-  if (gOn && cat === 'picnic') withScores(cat, render);
+  if (gOn) withScores(cat, render);
 }
 
 // Saved Google score for a list row (fetched at most once per place every 30 days; see google.js).
@@ -399,7 +400,7 @@ function gScore(item, kind) {
 
 function placeRow(p, cat) {
   const sub = [kmLabel(p), ...(cat === 'camp' ? [p.muni, CAMP[campKind(p)]] : [p.muni, p.type])];
-  const grate = cat === 'picnic' ? gScore(p, 'picnic') : null;
+  const grate = gScore(p, cat);
   return h('li', {}, h('a', { class: 'row', href: `#/place/${encodeURIComponent(p.id)}` },
     h('span', { class: `dot ${cat}`, html: icon[PLACE[cat].icon] }),
     h('div', {}, h('div', { class: 't' }, p.name), h('div', { class: 's' }, sub.filter(Boolean).map((x) => h('span', {}, x))), grate),
@@ -542,7 +543,7 @@ async function placeView(id) {
   MV.focus(p.id);
   const site = p.info?.Website || p.info?.Web || p.info?.web;
   const gbox = h('div', { class: 'gbox' }, h('p', { class: 'empty' }, 'Loading Google Maps…'));
-  const gsec = cat === 'picnic' ? h('div', { class: 'gsec', hidden: true }, gbox) : null;
+  const gsec = h('div', { class: 'gsec', hidden: true }, gbox);
   put(
     back(`#/${P.tab}`, `All ${P.title}`),
     h('div', { class: 'head' }, h('span', { class: `dot ${cat}`, html: icon[P.icon] }), h('h1', {}, p.name)),
@@ -559,10 +560,10 @@ async function placeView(id) {
     myRating('place', p.id),
   );
   window.scrollTo({ top: 0 });
-  if (gsec && await G.enabled()) {
+  if (await G.enabled()) {
     gsec.hidden = false;
     const ok = await G.card(gbox, p, (why) => gbox.replaceChildren(
-      h('p', { class: 'empty' }, "Google's card didn't load."), h('p', { class: 'gerr' }, why)));
+      h('p', { class: 'empty' }, "Google's card didn't load."), h('p', { class: 'gerr' }, why)), cat);
     if (!ok) gbox.replaceChildren(h('p', { class: 'empty' }, 'Google Maps has no match for this place nearby.'));
   }
 }

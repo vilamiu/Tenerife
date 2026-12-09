@@ -54,6 +54,9 @@ function places() {
 const QUERIES = {
   picnic: (n) => [`Área recreativa ${n}`, n],
   beach: (n) => (/^(playa|charco|cala|caleta|piscina)/i.test(n) ? [n] : [`Playa ${n}`, n]),
+  // Cabildo tent sites are usually listed under the área recreativa they sit in; private ones by their own name.
+  camp: (n, p) => (/^(camping|campamento|zona de acampada)/i.test(n) ? [n]
+    : p.src === 'osm' ? [`Camping ${n}`, n] : [`Zona de acampada ${n}`, `Área recreativa ${n}`, n]),
 };
 
 // Google place ID for one of our places, or null. Cached for 90 days (misses for 7).
@@ -65,7 +68,7 @@ export async function placeId(item, kind = 'picnic') {
   const d = 0.012; // ~1.3 km
   const bounds = { south: item.lat - d, west: item.lon - d, north: item.lat + d, east: item.lon + d };
   let id = null;
-  for (const textQuery of (QUERIES[kind] || QUERIES.picnic)(item.name)) {
+  for (const textQuery of (QUERIES[kind] || QUERIES.picnic)(item.name, item)) {
     const { places: found } = await Place.searchByText({
       textQuery, fields: ['id'], locationRestriction: bounds, maxResultCount: 1, language: 'es', region: 'es',
     });
