@@ -159,7 +159,7 @@ async function drawTrails(list, extraId) {
   const geo = await D.trailLines();
   const all = (await D.trails())?.items || [];
   const byId = new Map(all.map((t) => [t.id, t]));
-  MV.showTrails(geo, ids, (id) => popup(byId.get(id), 'trail'));
+  MV.showTrails(geo, ids, (id) => popup(byId.get(id), 'trail'), (id) => byId.get(id));
   shown = sig;
   if (fittedFor !== 'trails') { MV.fitVisible(); fittedFor = 'trails'; }
   fitPending = false;
@@ -278,8 +278,7 @@ async function trailsView() {
       ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
     );
     list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, all.length ? 'No trails in this part of the map. Zoom out or move the map.' : 'No trails match. Try a different search or length.')]));
-    MV.unfocus();
-    drawTrails(all).then(() => MV.showEnds(items, (id) => popup(data.items.find((t) => t.id === id), 'trail'), MV.zoom() < FLAGS_ZOOM));
+    drawTrails(all).then(() => MV.showEnds(items, (id) => popup(data.items.find((t) => t.id === id), 'trail'), MV.zoom() < FLAGS_ZOOM, true));
   };
 
   put(
@@ -288,6 +287,7 @@ async function trailsView() {
     h('div', { class: 'sortrow' }, count, sortSelect('trails', TSORT, render)),
     list,
   );
+  MV.unfocus(); // a trail highlighted on its page stays highlighted no more
   render();
   enterList('trails', render);
 }

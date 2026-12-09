@@ -43,15 +43,18 @@ function dotStyle(on, colorVar = '--sea') {
 
 function clearLayers() {
   endsLayer?.clearLayers();
+  selLayer?.clearLayers(); selected = null;
   if (trailLayer) { trailLayer.remove(); trailLayer = null; }
   if (beachLayer) { beachLayer.remove(); beachLayer = null; }
   lines.clear(); dots.clear(); focused = null;
   map.closePopup();
 }
 
-// geojson: FeatureCollection from data/trails.geojson; visible: Set of ids; popup(id) -> Element.
-export function showTrails(geojson, visible, popup) {
+// geojson: FeatureCollection from data/trails.geojson; visible: Set of ids; popup(id) -> Element;
+// info(id) -> the trail's record (start, end, shape, km) for its flags when selected.
+export function showTrails(geojson, visible, popup, info) {
   clearLayers();
+  trailInfo = info || null;
   if (!geojson) return;
   trailLayer = L.geoJSON(geojson, {
     renderer: canvas,
@@ -59,7 +62,7 @@ export function showTrails(geojson, visible, popup) {
     style: (f) => trailStyle(f.properties.kind, false),
     onEachFeature: (f, layer) => {
       lines.set(f.properties.id, layer);
-      layer.on('click', (e) => L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(popup(f.properties.id)).openOn(map));
+      layer.on('click', (e) => selectTrail(f.properties.id, e.latlng, popup(f.properties.id)));
     },
   }).addTo(map);
 }
@@ -135,23 +138,60 @@ function flagIcon(kind, small) {
   return FLAG[key];
 }
 
-// trails: records with start/end [lat, lon]; popup(id) -> Element (optional: tapping a flag opens it).
-export function showEnds(trails, popup, small = false) {
+// A loop if the Cabildo says so, or if its ends are close compared with its length (not just close:
+// a 50 m one-way path has ends 40 m apart).
+function isLoop(t) {
+  return t.shape === 'Circular' || map.distance(t.start, t.end) < Math.min(150, 0.2 * (t.km || 0) * 1000);
+}
+
+function addFlag(layer, t, kind, small, onTap) {
+  const ll = kind === 'end' ? t.end : t.start;
+  const title = { start: 'Start', end: 'End', loop: 'Start and finish' }[kind];
+  const mk = L.marker(ll, { icon: flagIcon(kind, small), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(onTap) }).addTo(layer);
+  if (onTap) mk.on('click', () => onTap(t.id, mk.getLatLng()));
+  return mk;
+}
+
+// trails: records with start/end [lat, lon]. On the list map (startsOnly) only start flags show; tapping one
+// selects the trail (its route highlighted, its end flag shown). On a trail's page both flags show.
+export function showEnds(trails, popup, small = false, startsOnly = false) {
   if (!endsLayer) endsLayer = L.layerGroup().addTo(map);
   endsLayer.clearLayers();
+  const onTap = popup ? (id, ll) => selectTrail(id, ll, popup(id)) : null;
   for (const t of trails) {
     if (!t.start || !t.end) continue;
-    // A loop if the Cabildo says so, or if its ends are close compared with its length (not just close:
-    // a 50 m one-way path has ends 40 m apart).
-    const gap = map.distance(t.start, t.end);
-    const loop = t.shape === 'Circular' || gap < Math.min(150, 0.2 * (t.km || 0) * 1000);
-    const add = (ll, kind, title) => {
-      const mk = L.marker(ll, { icon: flagIcon(kind, small), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(popup) }).addTo(endsLayer);
-      if (popup) mk.on('click', () => L.popup({ maxWidth: 260, offset: [0, -18] }).setLatLng(ll).setContent(popup(t.id)).openOn(map));
-    };
-    if (loop) add(t.start, 'loop', 'Start and finish');
-    else { add(t.start, 'start', 'Start'); add(t.end, 'end', 'End'); }
+    if (isLoop(t)) addFlag(endsLayer, t, 'loop', small, onTap);
+    else {
+      addFlag(endsLayer, t, 'start', small, onTap);
+      if (!startsOnly) addFlag(endsLayer, t, 'end', small, onTap);
+    }
   }
+}
+
+// ---------- selecting a trail on the list map ----------
+// Tapping a trail's line or start flag highlights its route, shows its start and end flags full size and
+// opens its popup; closing the popup (or tapping another trail) clears it.
+let selLayer = null;
+let selected = null;
+let trailInfo = null; // id -> trail record, from showTrails
+
+function clearSelection() {
+  selLayer?.clearLayers();
+  if (selected) { selected = null; unfocus(); }
+}
+
+export function selectTrail(id, ll, content) {
+  clearSelection();
+  const t = trailInfo?.(id);
+  focus(id, { fit: false });
+  selected = id;
+  if (!selLayer) selLayer = L.layerGroup().addTo(map);
+  if (t?.start && t?.end) {
+    if (isLoop(t)) addFlag(selLayer, t, 'loop', false);
+    else { addFlag(selLayer, t, 'start', false); addFlag(selLayer, t, 'end', false); }
+  }
+  const pop = L.popup({ maxWidth: 260, offset: [0, -18], autoPanPadding: [20, 20] }).setLatLng(ll).setContent(content).openOn(map);
+  pop.on('remove', () => { if (selected === id) clearSelection(); });
 }
 
 export const zoom = () => (map ? map.getZoom() : 0);
