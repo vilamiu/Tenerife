@@ -331,18 +331,38 @@ def cabildo_geometry(rows, cols, report):
     geoms = {}
     if best[0] >= 0.6:
         score, gk, h = best
-        report['join'] = {'geojson': gk, 'csv': h, 'match': round(score, 3)}
-        by_val = {}
+        # Many trails have no code (the 'Accesible...' paths): join on code AND name, so they don't all
+        # share the empty code. The name field is whichever other early GeoJSON field matches the CSV name.
+        nh = cols.get('name')
+        ngk = None
+        if nh:
+            cnames = {codekey(r.get(nh)) for r in rows if codekey(r.get(nh))}
+            cands = [(len({codekey((f.get('properties') or {}).get(k)) for f in feats} & cnames), k) for k in gkeys if k != gk]
+            ngk = max(cands)[1] if cands and max(cands)[0] >= 0.6 * len(cnames) else None
+        report['join'] = {'geojson': gk, 'csv': h, 'match': round(score, 3), 'name': [ngk, nh]}
+        by_pair, by_code = {}, {}
         for i, r in enumerate(rows):
-            by_val.setdefault(codekey(r.get(h)), []).append(i)
+            c = codekey(r.get(h))
+            if ngk:
+                by_pair.setdefault((c, codekey(r.get(nh))), []).append(i)
+            if c:
+                by_code.setdefault(c, []).append(i)
+        unmatched = 0
         for f in feats:
-            idx = by_val.get(codekey((f.get('properties') or {}).get(gk)))
+            props = f.get('properties') or {}
+            c = codekey(props.get(gk))
+            idx = by_pair.get((c, codekey(props.get(ngk)))) if ngk else None
+            if not idx and c:
+                idx = by_code.get(c)  # same code, name spelt differently
+            if not idx:
+                unmatched += 1
             if idx and f.get('geometry'):
                 g = force_2d(shape(f['geometry']))
                 if tf:
                     g = shp_transform(g, tf)
                 for i in idx:
                     geoms.setdefault(i, []).extend(lines_of(g))
+        report['join']['unmatched_features'] = unmatched
     elif len(feats) == len(rows):
         report['join'] = {'by': 'row order', 'warning': 'no matching id field; check a few trails on the map'}
         for i, f in enumerate(feats):
@@ -677,10 +697,12 @@ def main():
     # Trails
     rep = {}
     prev_src = (meta.get('trails') or {}).get('source')
-    if not routes and prev_src == 'cabildo' and (OUT / 'trails.json').exists():
-        trails = None  # no OSM routes this run: keep the current files and their OSM links
-    else:
-        trails = cabildo_trails(routes, munis, rep)
+    trails = cabildo_trails(routes, munis, rep)
+    if trails and not routes and (OUT / 'trails.json').exists():
+        # No OSM routes this run: keep the OSM links the current file already has.
+        old = {t['id']: t.get('osm') for t in json.loads((OUT / 'trails.json').read_text()).get('items', [])}
+        for t in trails:
+            t['osm'] = t['osm'] or old.get(t['id'])
     if trails:
         src = 'cabildo'
     elif prev_src == 'cabildo':

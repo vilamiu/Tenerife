@@ -121,25 +121,29 @@ const SVG = {
   loop: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2e9b4f" stroke="#fff" stroke-width="2"/><path d="M16.5 9.5a5 5 0 1 0 .6 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M17.8 6.5v3.6h-3.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 const FLAG = {};
-function flagIcon(kind) {
-  if (!FLAG[kind]) {
-    FLAG[kind] = L.divIcon({
-      className: `tflag ${kind}`, html: SVG[kind], iconSize: [26, 26],
-      iconAnchor: kind === 'loop' ? [13, 13] : [6, 24], // flags stand on their pole's foot
-    });
+function flagIcon(kind, small) {
+  const key = kind + (small ? '-s' : '');
+  if (!FLAG[key]) {
+    FLAG[key] = small
+      // zoomed out: a small dot (green start, dark end, green ring for a loop) so the island isn't buried in flags
+      ? L.divIcon({ className: `tdot ${kind}`, html: '', iconSize: [10, 10], iconAnchor: [5, 5] })
+      : L.divIcon({
+        className: `tflag ${kind}`, html: SVG[kind], iconSize: [26, 26],
+        iconAnchor: kind === 'loop' ? [13, 13] : [6, 24], // flags stand on their pole's foot
+      });
   }
-  return FLAG[kind];
+  return FLAG[key];
 }
 
 // trails: records with start/end [lat, lon]; popup(id) -> Element (optional: tapping a flag opens it).
-export function showEnds(trails, popup) {
+export function showEnds(trails, popup, small = false) {
   if (!endsLayer) endsLayer = L.layerGroup().addTo(map);
   endsLayer.clearLayers();
   for (const t of trails) {
     if (!t.start || !t.end) continue;
     const loop = t.shape === 'Circular' || map.distance(t.start, t.end) < 150;
     const add = (ll, kind, title) => {
-      const mk = L.marker(ll, { icon: flagIcon(kind), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(popup) }).addTo(endsLayer);
+      const mk = L.marker(ll, { icon: flagIcon(kind, small), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(popup) }).addTo(endsLayer);
       if (popup) mk.on('click', () => L.popup({ maxWidth: 260, offset: [0, -18] }).setLatLng(ll).setContent(popup(t.id)).openOn(map));
     };
     if (loop) add(t.start, 'loop', 'Start and finish');

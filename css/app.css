@@ -159,6 +159,10 @@ textarea {
 
 /* ---------- Map bits ---------- */
 .tflag { background: none; border: 0; }
+.tdot { border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.tdot.start { background: #2e9b4f; }
+.tdot.end { background: #1b1f22; }
+.tdot.loop { background: #fff; border: 3px solid #2e9b4f; }
 .tflag svg { width: 26px; height: 26px; display: block; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .45)); }
 .leaflet-container { font: 14px/1.4 var(--body); }
 .leaflet-popup-content { margin: 10px 14px; }

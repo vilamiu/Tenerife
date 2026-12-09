@@ -75,7 +75,7 @@ const byNear = (a, b) => (kmFrom(a) ?? 1e9) - (kmFrom(b) ?? 1e9);
 
 function filterTrails(items) {
   const f = F.trails, q = fold(f.q);
-  let out = items.filter((t) => (f.all || t.kind === 'walk')
+  let out = items.filter((t) => t.kind === 'walk'
     && (f.len === 'any' || (t.km != null && (f.len === 'short' ? t.km < 5 : f.len === 'mid' ? t.km >= 5 && t.km <= 12 : t.km > 12)))
     && (!q || fold([t.code, t.name, ...(t.munis || []), ...(t.areas || [])].join(' ')).includes(q)));
   const by = {
@@ -149,7 +149,7 @@ function countText(k, items, all, one, many) {
 
 // ---------- map sync ----------
 
-const FLAGS_ZOOM = 13; // start/end flags on the Trails list map only from this zoom in (fewer than ~40 trails)
+const FLAGS_ZOOM = 13; // on the Trails list map: small start/end dots below this zoom, full flags from it
 
 async function drawTrails(list, extraId) {
   const ids = new Set(list.map((t) => t.id));
@@ -276,11 +276,10 @@ async function trailsView() {
     count.textContent = countText('trails', items, all, 'trail', 'trails');
     chips.replaceChildren(
       ...Object.entries(LEN).map(([v, label]) => chip(label, F.trails.len === v, () => { F.trails.len = v; saveF('trails'); render(); })),
-      chip('Bike, horse & 4x4 tracks too', F.trails.all, () => { F.trails.all = !F.trails.all; saveF('trails'); render(); }),
     );
     list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, all.length ? 'No trails in this part of the map. Zoom out or move the map.' : 'No trails match. Try a different search or length.')]));
     MV.unfocus();
-    drawTrails(all).then(() => MV.showEnds(MV.zoom() >= FLAGS_ZOOM ? items : [], (id) => popup(data.items.find((t) => t.id === id), 'trail')));
+    drawTrails(all).then(() => MV.showEnds(items, (id) => popup(data.items.find((t) => t.id === id), 'trail'), MV.zoom() < FLAGS_ZOOM));
   };
 
   put(
