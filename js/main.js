@@ -15,7 +15,7 @@ let fittedFor = '';       // which tab the map was last fitted to; switching tab
 const F = {
   trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
   beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
-  camp: { q: '', sort: 'name', kind: 'all', ...store.get('f:camp', {}) },
+  camp: { q: '', sort: 'name', kind: 'tents', ...store.get('f:camp', {}) },
   picnic: { q: '', sort: 'name', ...store.get('f:picnic', {}) },
 };
 // Camping and picnic tabs share one data file (data/places.json); an item can be in both.
@@ -26,6 +26,9 @@ const PLACE = {
 let lastPlaceCat = 'camp';
 // What kind of camping a place offers, from the Cabildo's type or OpenStreetMap.
 const CAMP = { tents: 'Tents', caravans: 'Caravans & campers', camp: 'Group camp', bivouac: 'Bivouac', private: 'Private campsite' };
+// The Camping tab offers only these two; Tents is the default.
+const CAMP_TABS = ['tents', 'private'];
+if (!CAMP_TABS.includes(F.camp.kind)) F.camp.kind = 'tents';
 function campKind(p) {
   if (p.src === 'osm') return 'private';
   const t = fold(p.type);
@@ -107,7 +110,7 @@ function filterBeaches(items) {
 function filterPlaces(items, cat) {
   const f = F[cat], q = fold(f.q);
   const out = items.filter((p) => p.cats.includes(cat)
-    && (cat !== 'camp' || f.kind === 'all' || campKind(p) === f.kind)
+    && (cat !== 'camp' || campKind(p) === f.kind)
     && (!q || fold([p.name, p.muni, p.type, p.area].join(' ')).includes(q)));
   const by = {
     name: (a, b) => a.name.localeCompare(b.name, 'es'),
@@ -363,9 +366,7 @@ async function placesView(cat) {
     count.textContent = countText(cat, items, all, P.one, P.title);
     const kinds = [];
     if (cat === 'camp') {
-      const present = new Set(data.items.filter((p) => p.cats.includes('camp')).map(campKind));
-      kinds.push(...[['all', 'All'], ...Object.entries(CAMP).filter(([k]) => present.has(k))]
-        .map(([k, label]) => chip(label, F.camp.kind === k, () => { F.camp.kind = k; saveF('camp'); render(); })));
+      kinds.push(...CAMP_TABS.map((k) => chip(CAMP[k], F.camp.kind === k, () => { F.camp.kind = k; saveF('camp'); render(); })));
     }
     chips.replaceChildren(...kinds);
     list.replaceChildren(...(items.length ? items.map((p) => placeRow(p, cat)) : [h('li', { class: 'empty' }, all.length ? `No ${P.title} in this part of the map. Zoom out or move the map.` : `No ${P.title} match.`)]));
