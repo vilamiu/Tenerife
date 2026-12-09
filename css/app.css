@@ -166,7 +166,7 @@ textarea {
 .tflag svg { width: 26px; height: 26px; display: block; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .45)); }
 .leaflet-container { font: 14px/1.4 var(--body); }
 .leaflet-popup-content { margin: 10px 14px; }
-.leaflet-popup-content a.pop { font-weight: 600; color: var(--ink); }
+.leaflet-popup-content a.pop { font-weight: 600; color: #1d2327; }
 .leaflet-popup-content .ps { color: #5c6166; font-size: 13px; }
 .foot { color: var(--faint); font-size: 13px; padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
 @media (min-width: 900px) { .foot { width: 460px; } }

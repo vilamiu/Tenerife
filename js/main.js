@@ -39,7 +39,7 @@ function campKind(p) {
 }
 const saveF = (k) => store.set(`f:${k}`, F[k]);
 
-const LEN = { any: 'Any length', short: 'Under 5 km', mid: '5–12 km', long: 'Over 12 km' };
+const LEN = { any: 'Any', short: '< 5 km', mid: '5–12 km', long: '> 12 km' };
 const TSORT = { code: 'Code', name: 'Name', short: 'Shortest first', long: 'Longest first', high: 'Highest point', mine: 'My score' };
 const BSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', big: 'Biggest first', mine: 'My score' };
 const PSORT = { name: 'Name', near: 'Nearest first', google: 'Google score', muni: 'Municipality', mine: 'My score' };
