@@ -84,7 +84,7 @@ export function focus(id, { fit = true } = {}) {
     line.setStyle(trailStyle(line.feature.properties.kind, true));
     line.bringToFront();
     focused = { line };
-    if (fit) map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 15 });
+    if (fit) map.fitBounds(line.getBounds(), { padding: [28, 28], maxZoom: 17 });
   } else if (dot) {
     dot.setStyle(dotStyle(true, dot.tfColor));
     dot.bringToFront();
@@ -141,7 +141,10 @@ export function showEnds(trails, popup, small = false) {
   endsLayer.clearLayers();
   for (const t of trails) {
     if (!t.start || !t.end) continue;
-    const loop = t.shape === 'Circular' || map.distance(t.start, t.end) < 150;
+    // A loop if the Cabildo says so, or if its ends are close compared with its length (not just close:
+    // a 50 m one-way path has ends 40 m apart).
+    const gap = map.distance(t.start, t.end);
+    const loop = t.shape === 'Circular' || gap < Math.min(150, 0.2 * (t.km || 0) * 1000);
     const add = (ll, kind, title) => {
       const mk = L.marker(ll, { icon: flagIcon(kind, small), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(popup) }).addTo(endsLayer);
       if (popup) mk.on('click', () => L.popup({ maxWidth: 260, offset: [0, -18] }).setLatLng(ll).setContent(popup(t.id)).openOn(map));
