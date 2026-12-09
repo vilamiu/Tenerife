@@ -15,7 +15,8 @@ let fittedFor = '';       // which tab the map was last fitted to; switching tab
 const F = {
   trails: { q: '', all: false, len: 'any', sort: 'code', ...store.get('f:trails', {}) },
   beaches: { q: '', sand: false, dogs: false, guard: false, sort: 'name', ...store.get('f:beaches', {}) },
-  camp: { q: '', sort: 'name', kind: 'tents', ...store.get('f:camp', {}) },
+  // Google score is the default sort; switched on once over any older saved choice (gdef marks that).
+  camp: ((c) => ({ q: '', kind: 'tents', ...c, sort: c.gdef ? c.sort || 'google' : 'google', gdef: true }))(store.get('f:camp', {})),
   picnic: { q: '', sort: 'name', ...store.get('f:picnic', {}) },
 };
 // Camping and picnic tabs share one data file (data/places.json); an item can be in both.
