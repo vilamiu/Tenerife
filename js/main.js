@@ -149,6 +149,8 @@ function countText(k, items, all, one, many) {
 
 // ---------- map sync ----------
 
+const FLAGS_ZOOM = 13; // start/end flags on the Trails list map only from this zoom in (fewer than ~40 trails)
+
 async function drawTrails(list, extraId) {
   const ids = new Set(list.map((t) => t.id));
   if (extraId) ids.add(extraId);
@@ -278,7 +280,7 @@ async function trailsView() {
     );
     list.replaceChildren(...(items.length ? items.map(trailRow) : [h('li', { class: 'empty' }, all.length ? 'No trails in this part of the map. Zoom out or move the map.' : 'No trails match. Try a different search or length.')]));
     MV.unfocus();
-    drawTrails(all);
+    drawTrails(all).then(() => MV.showEnds(MV.zoom() >= FLAGS_ZOOM ? items : [], (id) => popup(data.items.find((t) => t.id === id), 'trail')));
   };
 
   put(
@@ -458,6 +460,7 @@ async function trailView(id) {
   if (!t) { view.append(back('#/trails', 'All trails'), h('p', { class: 'empty' }, 'That trail is not in the data.')); return; }
   await drawTrails(filterTrails((await D.trails()).items), t.id);
   const onMap = MV.focus(t.id);
+  MV.showEnds([t]);
   if (!onMap && t.start) MV.showPoint(t.start[0], t.start[1]);
   const links = h('div', { class: 'links' },
     t.start ? directions(t.start[0], t.start[1]) : null,

@@ -42,6 +42,7 @@ function dotStyle(on, colorVar = '--sea') {
 }
 
 function clearLayers() {
+  endsLayer?.clearLayers();
   if (trailLayer) { trailLayer.remove(); trailLayer = null; }
   if (beachLayer) { beachLayer.remove(); beachLayer = null; }
   lines.clear(); dots.clear(); focused = null;
@@ -109,6 +110,44 @@ export function fitVisible() {
 export function showPoint(lat, lon, zoom = 14) {
   map.setView([lat, lon], zoom);
 }
+
+// ---------- trail start and end flags ----------
+// Start: green flag; end: checkered flag; a loop (or a trail that ends where it starts): one loop badge.
+// Start and end follow the direction the Cabildo drew the trail's line in.
+let endsLayer = null;
+const SVG = {
+  start: '<svg viewBox="0 0 24 24"><path d="M5 22V3" stroke="#1b1f22" stroke-width="2" stroke-linecap="round"/><path d="M6 3h13l-3.5 4.5L19 12H6z" fill="#2e9b4f" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+  end: '<svg viewBox="0 0 24 24"><path d="M5 22V3" stroke="#1b1f22" stroke-width="2" stroke-linecap="round"/><rect x="6" y="3" width="13" height="9" fill="#fff" stroke="#1b1f22" stroke-width="1.2"/><path d="M6 3h3.25v3H6zM12.5 3h3.25v3H12.5zM9.25 6h3.25v3H9.25zM15.75 6H19v3h-3.25zM6 9h3.25v3H6zM12.5 9h3.25v3H12.5z" fill="#1b1f22"/></svg>',
+  loop: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2e9b4f" stroke="#fff" stroke-width="2"/><path d="M16.5 9.5a5 5 0 1 0 .6 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M17.8 6.5v3.6h-3.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const FLAG = {};
+function flagIcon(kind) {
+  if (!FLAG[kind]) {
+    FLAG[kind] = L.divIcon({
+      className: `tflag ${kind}`, html: SVG[kind], iconSize: [26, 26],
+      iconAnchor: kind === 'loop' ? [13, 13] : [6, 24], // flags stand on their pole's foot
+    });
+  }
+  return FLAG[kind];
+}
+
+// trails: records with start/end [lat, lon]; popup(id) -> Element (optional: tapping a flag opens it).
+export function showEnds(trails, popup) {
+  if (!endsLayer) endsLayer = L.layerGroup().addTo(map);
+  endsLayer.clearLayers();
+  for (const t of trails) {
+    if (!t.start || !t.end) continue;
+    const loop = t.shape === 'Circular' || map.distance(t.start, t.end) < 150;
+    const add = (ll, kind, title) => {
+      const mk = L.marker(ll, { icon: flagIcon(kind), title: `${title}: ${t.code || t.name}`, keyboard: false, interactive: Boolean(popup) }).addTo(endsLayer);
+      if (popup) mk.on('click', () => L.popup({ maxWidth: 260, offset: [0, -18] }).setLatLng(ll).setContent(popup(t.id)).openOn(map));
+    };
+    if (loop) add(t.start, 'loop', 'Start and finish');
+    else { add(t.start, 'start', 'Start'); add(t.end, 'end', 'End'); }
+  }
+}
+
+export const zoom = () => (map ? map.getZoom() : 0);
 
 // "You are here" dot, drawn once location is known; it stays across views.
 let me = null;
